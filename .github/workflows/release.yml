@@ -192,7 +192,11 @@ jobs:
               sys.exit(f"no image.tags block in {path}")
           block = m.group(1)
           changed = []
+          # Images the chart doesn't deploy (db-seed is run by seed-data.sh).
+          NOT_DEPLOYED = {"db-seed"}
           for svc in sorted(os.listdir(built)):
+              if svc in NOT_DEPLOYED:
+                  continue
               tag = open(os.path.join(built, svc)).read().strip()
               # Edit the one line in place so comments and layout survive.
               nb, n = re.subn(rf'(?m)^(    {re.escape(svc)}:)[ \t]*.*$', rf'\g<1> {tag}', block, count=1)
