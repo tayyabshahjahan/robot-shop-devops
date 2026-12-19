@@ -1,0 +1,69 @@
+Here's the complete timeline, real-engineer workflow structure, everything from the original list included except monitoring.
+
+Phase 1: Requirements and understanding the application (Week 1)
+
+Pick your open-source microservices app (5-6 services)
+Understand what each service does, how they communicate, what databases/queues are involved, dependencies
+Identify which services are public-facing vs internal
+Define your own constraints upfront: expected traffic pattern, budget ceiling, what HA means for this system
+Output: short requirements doc stating what you're designing against
+
+Phase 2: Architecture design, security and scalability considered together (Week 2-3)
+
+Design network layout: VPC, public/private subnets across multiple AZs, with HA factored in from the start
+Design IAM strategy: least-privilege roles per service
+Design Kubernetes RBAC strategy alongside IAM
+Design trust boundaries: which services talk to which, where public traffic enters, blast radius if one service is compromised
+Decide Network Policy strategy: default-deny between pods, explicitly allow only necessary service-to-service traffic
+Decide scaling approach conceptually: which services scale independently and why
+Decide DNS/domain strategy and where TLS terminates
+Output: architecture diagram + written doc explaining each decision, the alternative considered, and why you chose what you chose
+
+Phase 3: Infrastructure as Code (Week 3-4)
+
+Manually build unfamiliar pieces in the AWS console first, to understand before automating
+Translate the design into Terraform:
+VPC, public/private subnets across AZs
+Internet Gateway, NAT Gateway(s), route tables
+EKS cluster + managed node groups
+IAM roles/policies (least-privilege, per Phase 2)
+Security groups
+ECR repositories
+Route 53 hosted zone
+ACM certificate for HTTPS
+Prove reproducibility: destroy and recreate entirely from Terraform
+Scenario practice: misconfigure a route or IAM policy intentionally, diagnose from symptoms, fix in code
+
+Phase 4: Deploy the application, security applied as you go (Week 5-6)
+
+Deploy microservices to EKS: Deployments, Services, ConfigMaps, Secrets, Ingress, resource requests/limits, liveness/readiness probes
+Install and configure AWS Load Balancer Controller, wire it to your Ingress resources so it provisions the ALB
+Connect Route 53 DNS to the ALB, terminate HTTPS using your ACM cert
+Apply RBAC per service as you deploy, not after
+Apply Network Policies: default-deny, then explicit allow rules matching Phase 2's trust boundaries
+Handle secrets properly from day one (Secrets Manager or Sealed Secrets, not bare K8s base64 Secrets)
+Keep workloads in private subnets, expose only what's meant to be public
+Scenario practice: kill pods, force OOMKill with bad limits, diagnose from kubectl describe/logs before fixing
+
+Phase 5: CI/CD (Week 6-7, overlapping Phase 4)
+
+Build pipeline: Git → Build → Test → Docker → Security scan → ECR → Deploy to EKS
+Proper image tagging/versioning, not latest
+Zero-downtime rolling updates
+Scenario practice: deliberately deploy a broken version through your own pipeline, catch it, roll back, document exactly what you observed
+
+Phase 6: Scalability and high availability (Week 8-9)
+
+Implement HPA, multiple replicas, PodDisruptionBudgets, spread workloads across AZs, matching what you designed in Phase 2
+Scenario practice: simulate a traffic spike and watch HPA respond. Cordon nodes in one AZ, confirm the app survives. Kill a node outright and observe recovery.
+
+Phase 7: Security validation (Week 9-10)
+
+Actively try to break your own boundaries: reach an internal service from outside, attempt to escalate a scoped IAM role, attempt cross-namespace access your Network Policies should block
+Confirm HTTPS is enforced end to end, no unintended public access anywhere
+Fix anything that doesn't hold
+
+Continuous, throughout: documentation
+
+Log decisions as an ADR-style running doc: decision, reasoning, alternative rejected, what testing showed
+Final output: requirement → problem → architecture → alternatives → decision → implementation → result, assembled from what you logged along the way, not reconstructed afterward, including the scenarios you broke and fixed as case studies

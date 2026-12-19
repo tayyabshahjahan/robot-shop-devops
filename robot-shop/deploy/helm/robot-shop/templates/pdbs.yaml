@@ -1,0 +1,20 @@
+{{- /*
+Voluntary disruptions (node drains, Spot rebalancing, cluster upgrades) may
+take at most one pod of each service at a time.
+*/}}
+{{- range $name, $svc := .Values.services }}
+{{- if gt (int ($svc.replicas | default $.Values.defaults.replicas)) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "robot-shop.labels" (dict "name" $name "root" $) | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "robot-shop.selectorLabels" (dict "name" $name "root" $) | nindent 6 }}
+{{- end }}
+{{- end }}

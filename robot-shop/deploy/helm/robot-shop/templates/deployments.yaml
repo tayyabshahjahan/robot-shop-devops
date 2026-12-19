@@ -1,0 +1,119 @@
+{{- range $name, $svc := .Values.services }}
+{{- $ctx := dict "name" $name "root" $ }}
+{{- $paths := $svc.writablePaths | default list }}
+{{- if not (hasKey $svc "writablePaths") }}{{ $paths = $.Values.defaults.writablePaths }}{{ end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "robot-shop.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ $svc.replicas | default $.Values.defaults.replicas }}
+  revisionHistoryLimit: 5
+  # Never drop below the desired count during a rollout: a new pod must be
+  # Ready before an old one goes.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      {{- include "robot-shop.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "robot-shop.labels" $ctx | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $name }}-sa
+      # No service talks to the Kubernetes API. IRSA still works: the EKS pod
+      # identity webhook mounts its own projected token for AWS.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ $svc.uid }}
+        runAsGroup: {{ $svc.uid }}
+        seccompProfile:
+          type: RuntimeDefault
+      {{- include "robot-shop.scheduling" (dict "tier" $svc.tier "name" $name "root" $) | nindent 6 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "robot-shop.image" $ctx }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          {{- if $svc.port }}
+          ports:
+            - name: http
+              containerPort: {{ $svc.port }}
+          {{- end }}
+          env:
+            {{- range $k, $v := $svc.env }}
+            - name: {{ $k }}
+              value: {{ tpl (toString $v) $ | quote }}
+            {{- end }}
+            {{- range $k, $v := $svc.secretEnv }}
+            - name: {{ $k }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $v.secret }}
+                  key: {{ $v.key }}
+            {{- end }}
+            {{- if $svc.redisClient }}
+            - name: REDIS_SENTINELS
+              value: {{ include "robot-shop.redisSentinels" $ | quote }}
+            - name: REDIS_MASTER_NAME
+              value: {{ $.Values.redis.masterName | quote }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: redis-auth, key: password }
+            - name: REDIS_SENTINEL_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: redis-auth, key: password }
+            {{- end }}
+          {{- with $svc.startup }}
+          startupProbe:
+            httpGet: { path: {{ .path }}, port: http }
+            periodSeconds: 5
+            failureThreshold: {{ .failureThreshold | default 24 }}
+          {{- end }}
+          {{- with $svc.readiness }}
+          readinessProbe:
+            httpGet: { path: {{ .path }}, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          {{- end }}
+          {{- with $svc.liveness }}
+          livenessProbe:
+            {{- if .tcp }}
+            tcpSocket: { port: http }
+            {{- else }}
+            httpGet: { path: {{ .path }}, port: http }
+            {{- end }}
+            periodSeconds: 15
+            timeoutSeconds: 3
+            # Generous on purpose: restarting a slow-but-alive pod under load
+            # makes the overload worse.
+            failureThreshold: 4
+          {{- end }}
+          resources:
+            {{- toYaml $svc.resources | nindent 12 }}
+          securityContext:
+            {{- include "robot-shop.containerSecurityContext" . | nindent 12 }}
+          {{- if $paths }}
+          volumeMounts:
+            {{- range $i, $p := $paths }}
+            - name: writable-{{ $i }}
+              mountPath: {{ $p }}
+            {{- end }}
+          {{- end }}
+      {{- if $paths }}
+      volumes:
+        {{- range $i, $p := $paths }}
+        - name: writable-{{ $i }}
+          emptyDir:
+            sizeLimit: 128Mi
+        {{- end }}
+      {{- end }}
+{{- end }}

@@ -1,0 +1,7 @@
+apiVersion: v2
+name: robot-shop
+description: Robot Shop on EKS — eight services, in-cluster Redis Sentinel, managed data stores (RDS, Amazon MQ, MongoDB Atlas)
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+kubeVersion: ">=1.30.0-0"

@@ -1,0 +1,11 @@
+# Everything in this repo runs inside Linux containers. Force LF on checkout
+# regardless of the local core.autocrlf setting: a CRLF shell script fails in a
+# container with "/bin/sh^M: bad interpreter" (exit 126), which is exactly how
+# mysql/config.sh broke on a Windows checkout.
+* text=auto eol=lf
+
+# Binary files — never touch.
+*.png  binary
+*.jpg  binary
+*.gz   binary
+*.jar  binary

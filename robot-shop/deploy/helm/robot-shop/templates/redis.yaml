@@ -1,0 +1,199 @@
+{{- $r := .Values.redis }}
+{{- $ctx := dict "name" "redis" "root" $ }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-scripts
+  labels:
+    {{- include "robot-shop.labels" $ctx | nindent 4 }}
+data:
+  redis-common.sh: |
+    {{- .Files.Get "files/redis-common.sh" | nindent 4 }}
+  redis-server.sh: |
+    {{- .Files.Get "files/redis-server.sh" | nindent 4 }}
+  redis-sentinel.sh: |
+    {{- .Files.Get "files/redis-sentinel.sh" | nindent 4 }}
+---
+# Headless: gives every pod a stable DNS name (redis-0.redis-headless...).
+# publishNotReadyAddresses so a starting pod can resolve its peers (and be
+# resolved by them) before it is Ready — Sentinel needs that to bootstrap.
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-headless
+  labels:
+    {{- include "robot-shop.labels" $ctx | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "robot-shop.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - { name: redis, port: 6379, targetPort: redis }
+    - { name: sentinel, port: 26379, targetPort: sentinel }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: redis-sa
+  labels:
+    {{- include "robot-shop.labels" $ctx | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  labels:
+    {{- include "robot-shop.labels" $ctx | nindent 4 }}
+spec:
+  serviceName: redis-headless
+  replicas: {{ $r.replicas }}
+  # Start all members together: each discovers the others through Sentinel,
+  # and ordinal 0 is the bootstrap master when none is known.
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      {{- include "robot-shop.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "robot-shop.labels" $ctx | nindent 8 }}
+      annotations:
+        checksum/scripts: {{ printf "%s%s%s" (.Files.Get "files/redis-common.sh") (.Files.Get "files/redis-server.sh") (.Files.Get "files/redis-sentinel.sh") | sha256sum }}
+    spec:
+      serviceAccountName: redis-sa
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999      # the image's valkey user
+        runAsGroup: 999
+        fsGroup: 999        # so the EBS volume is writable by that user
+        seccompProfile:
+          type: RuntimeDefault
+      {{- /*
+      Sentinel needs 2 of 3 members alive to fail over, so no two members may
+      share a node: losing that node would take quorum with it. Hard
+      (required) anti-affinity rather than a preference, and the pods may use
+      either node pool so 3 distinct nodes exist even when the On-Demand pool
+      has only 2. On-Demand is preferred, Spot takes the remainder; a Spot
+      reclaim then costs one member, which the PDB and failover absorb.
+      */}}
+      {{- $ondemand := index .Values.tiers $r.preferredTier }}
+      tolerations:
+        {{- range $name, $tier := .Values.tiers }}
+        {{- toYaml $tier.tolerations | nindent 8 }}
+        {{- end }}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  {{- include "robot-shop.selectorLabels" $ctx | nindent 18 }}
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  {{- range $k, $v := $ondemand.nodeSelector }}
+                  - { key: {{ $k }}, operator: In, values: [{{ $v | quote }}] }
+                  {{- end }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "robot-shop.selectorLabels" $ctx | nindent 14 }}
+      {{- $env := list
+            (dict "name" "REPLICAS" "value" (toString $r.replicas))
+            (dict "name" "MASTER_NAME" "value" $r.masterName)
+            (dict "name" "STATEFULSET" "value" "redis")
+            (dict "name" "HEADLESS_DOMAIN" "value" (include "robot-shop.redisDomain" $))
+            (dict "name" "QUORUM" "value" (toString $r.quorum))
+            (dict "name" "DOWN_AFTER_MS" "value" (toString $r.downAfterMs)) }}
+      containers:
+        - name: valkey
+          image: {{ $r.image }}
+          command: ["/bin/sh", "/scripts/redis-server.sh"]
+          ports:
+            - { name: redis, containerPort: 6379 }
+          env:
+            {{- toYaml $env | nindent 12 }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: redis-auth, key: password }
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" valkey-cli ping | grep -q PONG"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" valkey-cli ping | grep -qE 'PONG|LOADING'"]
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 4
+          resources:
+            {{- toYaml $r.resources | nindent 12 }}
+          securityContext:
+            {{- include "robot-shop.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: scripts, mountPath: /scripts }
+            - { name: tmp, mountPath: /tmp }
+        - name: sentinel
+          image: {{ $r.image }}
+          command: ["/bin/sh", "/scripts/redis-sentinel.sh"]
+          ports:
+            - { name: sentinel, containerPort: 26379 }
+          env:
+            {{- toYaml $env | nindent 12 }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: redis-auth, key: password }
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" valkey-cli -p 26379 ping | grep -q PONG"]
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml $r.sentinelResources | nindent 12 }}
+          securityContext:
+            {{- include "robot-shop.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: scripts, mountPath: /scripts }
+            - { name: sentinel-tmp, mountPath: /tmp }
+      volumes:
+        - name: scripts
+          configMap:
+            name: redis-scripts
+        - name: tmp
+          emptyDir: { sizeLimit: 16Mi }
+        # Sentinel rewrites its config file to record failovers; kept per pod.
+        - name: sentinel-tmp
+          emptyDir: { sizeLimit: 16Mi }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: {{ $r.storage.storageClass }}
+        resources:
+          requests:
+            storage: {{ $r.storage.size }}
+---
+# Quorum is 2 of 3 Sentinels: never let a drain take more than one member.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: redis
+  labels:
+    {{- include "robot-shop.labels" $ctx | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "robot-shop.selectorLabels" $ctx | nindent 6 }}

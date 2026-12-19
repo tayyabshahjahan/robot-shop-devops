@@ -1,0 +1,9 @@
+# Top-level dependencies. requirements.txt is the pinned, fully resolved set
+# generated from this file (see the Dockerfile header for how to regenerate).
+gunicorn
+Flask
+requests
+pika
+prometheus_client
+opentracing
+instana

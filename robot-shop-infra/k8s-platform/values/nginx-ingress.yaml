@@ -1,0 +1,77 @@
+# F5 NGINX Ingress Controller (oci://ghcr.io/nginx/charts/nginx-ingress).
+#
+# Why this one and not kubernetes/ingress-nginx: the community controller was
+# retired (maintenance ended March 2026, no further security fixes). For an
+# internet-facing component that is disqualifying. F5's controller is the
+# maintained NGINX-based option and implements the standard Ingress API, so the
+# app chart's Ingress is plain networking.k8s.io/v1.
+controller:
+  replicaCount: 2
+
+  ingressClass:
+    name: nginx
+    create: true
+    setAsDefaultIngress: true
+
+  # No domain is registered yet, so the first Ingress has no host and is
+  # reached on the NLB's DNS name over HTTP. Once a domain exists, the app
+  # chart sets a host and TLS and this can be switched back off.
+  allowEmptyIngressHost: true
+
+  # The front door may run on either pool: a Spot reclaim of both replicas at
+  # once would take the whole shop offline, so On-Demand nodes are allowed too.
+  tolerations:
+    - { key: capacity-type, operator: Equal, value: spot, effect: NoSchedule }
+    - { key: dedicated, operator: Equal, value: critical, effect: NoSchedule }
+
+  # One replica per AZ: an AZ loss leaves the other serving.
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: nginx-ingress
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: nginx-ingress
+
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+  readOnlyRootFilesystem: true
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsUser: 101
+    runAsNonRoot: true
+    capabilities:
+      drop: [ALL]
+      add: [NET_BIND_SERVICE]
+
+  config:
+    entries:
+      server-tokens: "false"
+      # Robot Shop's largest request is a JSON payment body; 1m is generous.
+      client-max-body-size: "1m"
+
+  service:
+    type: LoadBalancer
+    # Keeps the client's real IP (no SNAT hop to another node), which matters
+    # for logs and any future rate limiting. The NLB health-checks only nodes
+    # that run a controller pod.
+    externalTrafficPolicy: Local
+    annotations:
+      # Served by EKS's built-in cloud controller — no AWS Load Balancer
+      # Controller needed. It places the NLB in the subnets tagged
+      # kubernetes.io/role/elb=1 by the Terraform VPC module.
+      service.beta.kubernetes.io/aws-load-balancer-type: nlb
+      service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"

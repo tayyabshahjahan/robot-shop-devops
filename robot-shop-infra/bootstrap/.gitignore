@@ -1,0 +1,43 @@
+# Provider binaries and module cache — always regenerable, never commit.
+.terraform/
+.terraform.lock.hcl.bak
+
+# Crash logs
+crash.log
+crash.*.log
+
+# Variable files that may hold account-specific or sensitive values.
+# The committed README documents the defaults instead.
+*.tfvars
+*.tfvars.json
+!example.tfvars
+
+# Plan output files — can contain sensitive values in plaintext.
+*.tfplan
+tfplan
+tfplan.*
+
+# CLI config with credentials
+.terraformrc
+terraform.rc
+
+###############################################################################
+# NOTE ON STATE FILES — deliberately NOT ignored here.
+#
+# Most Terraform .gitignore templates exclude *.tfstate. This directory is the
+# exception: it is a bootstrap config with local state, and that state file is
+# the only record that the remote-state bucket and lock table exist. It is
+# meant to be committed to a PRIVATE repository (see README.md).
+#
+# It contains only the bucket name, table name, and ARNs — no credentials.
+# Confirm the repository is private before pushing.
+#
+# If you would rather store it outside version control, uncomment these:
+#
+# terraform.tfstate
+# terraform.tfstate.backup
+# terraform.tfstate.*.backup
+###############################################################################
+
+# .terraform.lock.hcl IS committed on purpose — it pins provider versions so
+# every machine and CI runner resolves the same ones.

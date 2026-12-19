@@ -1,0 +1,19 @@
+# Default StorageClass for PVCs (today: the Redis StatefulSet).
+#
+# WaitForFirstConsumer: an EBS volume lives in ONE availability zone. With
+# Immediate binding the volume would be created before the pod is scheduled,
+# possibly in an AZ where the pod cannot then run. Waiting lets the scheduler
+# pick the node first and the volume follows it.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Delete
+allowVolumeExpansion: true

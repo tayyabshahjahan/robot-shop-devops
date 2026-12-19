@@ -1,0 +1,28 @@
+Requirements & Constraints — Microservices CI/CD Pipeline Project
+
+Application under management: instana/robot-shop, 8-service polyglot e-commerce app (web, catalogue, user, cart, payment, shipping, ratings, dispatch), treated as if it were a real production workload owned by this team. No security or IaC provided upstream, both are being designed from scratch.
+
+Traffic pattern
+Baseline: moderate, steady browsing traffic. Peak: simulated flash-sale spike, weighted toward catalogue and cart (browsing/adding to cart), moderate increase on payment (checkout conversion), negligible change on ratings/shipping. Modeled via Locust LoadTestShape to simulate the spike curve, not just flat load.
+
+Budget
+Designed against a tight, early-stage-startup budget ceiling. This explicitly rules out uniform over-provisioning and forces trade-offs, documented individually rather than absorbed silently.
+
+HA target
+
+Must tolerate single pod failure and single node failure with zero user-facing downtime (multi-replica + anti-affinity)
+Must tolerate AZ-level failure for inbound traffic, inter-service communication, and pod rescheduling (multi-AZ node groups)
+Exception: single NAT Gateway (cost trade-off) means outbound-only internet access (image pulls, external calls) from private subnets is not AZ-fault-tolerant. Accepted and documented, not overlooked.
+
+Trust boundary / access model
+Only web is public-facing (via Ingress/ALB). All six backend services are internal-only, reachable exclusively from web. dispatch has no inbound path at all, event-driven, consumes only from RabbitMQ.
+
+Data layer
+
+MongoDB → Atlas (managed, multi-node replica set)
+MySQL → RDS (Multi-AZ applied selectively, not uniformly, based on service criticality)
+RabbitMQ → Amazon MQ (managed)
+Redis → self-hosted in-cluster (StatefulSet, HA via Sentinel or similar) — deliberate exception to demonstrate stateful workload management directly, scoped to cart
+
+Compute cost strategy
+Spot instances for non-critical, stateless services (e.g. ratings, shipping); On-Demand reserved for payment specifically, where interruption risk outweighs cost savings.

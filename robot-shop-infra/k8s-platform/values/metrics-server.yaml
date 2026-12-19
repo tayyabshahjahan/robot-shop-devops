@@ -1,0 +1,14 @@
+# Feeds the resource metrics API that HPA (Phase 6) and `kubectl top` read.
+# Two replicas, because if it is down every HPA in the cluster stops scaling.
+replicas: 2
+
+tolerations:
+  - { key: capacity-type, operator: Equal, value: spot, effect: NoSchedule }
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 256Mi }

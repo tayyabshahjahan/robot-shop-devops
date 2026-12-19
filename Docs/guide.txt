@@ -1,0 +1,195 @@
+Yes, exactly. If I were in your position, I’d pick one project that lets you demonstrate the complete DevOps lifecycle, rather than building several small projects where each one only demonstrates a single tool.
+
+For example, you could find an open-source application on GitHub that has 5–6 microservices and treat it as a real production workload.
+
+You could approach it something like this:
+
+1. Understand the application first
+
+Take an existing open-source microservices application and understand how it works before deploying it.
+
+Understand:
+
+- What each microservice does
+- How the services communicate
+- What databases or queues are involved
+- What the dependencies are
+- Which services need to be publicly accessible and which don't
+
+The goal isn't just to deploy someone else's application. It's to understand the system you're responsible for.
+
+2. Build the AWS infrastructure with Terraform
+
+Instead of manually creating resources from the AWS console, build the infrastructure using Terraform. If you are not yet familiar with how the AWS ecosystem works, it is actually a good idea to first manually create the resources from the AWS console, understand what services exist and how they are configured, and only then recreate the same setup using Terraform. This helps you understand what you are automating instead of blindly writing code.
+
+For example:
+
+- VPC
+- Public/private subnets across multiple AZs
+- Internet/NAT gateways
+- Route tables
+- EKS cluster
+- EKS managed node groups
+- IAM roles/policies
+- Security groups
+- ECR repositories
+- AWS Load Balancer Controller
+- ALB
+- Route 53 and DNS
+- ACM certificates for HTTPS
+
+You should be able to destroy the infrastructure and recreate it using Terraform.
+
+3. Deploy the microservices to Kubernetes
+
+Write the Kubernetes configuration yourself, or create Helm charts.
+
+Use things like:
+
+- Deployments
+- Services
+- ConfigMaps
+- Secrets
+- Ingress
+- Resource requests/limits
+- Liveness/readiness probes
+- HPA
+- PodDisruptionBudgets
+
+Then expose the application securely to the Internet through an AWS ALB, while keeping the application workloads/nodes in private subnets where appropriate.
+
+4. Build CI/CD
+
+Set up GitHub Actions or Jenkins so that a developer pushing code can go through something like:
+
+"Git → Build → Test → Docker Image → Security Scan → ECR → Deploy to EKS"
+
+Use proper image tagging/versioning rather than just using "latest".
+
+Then implement zero-downtime deployments using Kubernetes rolling updates.
+
+You can even demonstrate a rollback by intentionally deploying a bad version and showing how you recover.
+
+5. Monitoring and observability
+
+This is something I'd definitely include because running infrastructure isn't just about deploying it — you need to know what's happening inside it.
+
+For example, deploy:
+
+- Prometheus for collecting metrics
+- Grafana for dashboards and visualization
+- Loki for centralized application/container logs
+
+Create dashboards that allow you to monitor things such as:
+
+- CPU and memory usage
+- Pod/node health
+- Request rate
+- Request latency
+- HTTP 4xx/5xx errors
+- Pod restarts
+- Kubernetes resource usage
+- EKS node health
+- Application-specific metrics
+
+Then configure alerts for important conditions.
+
+For example:
+
+"High CPU → Alert"
+
+"Pod repeatedly restarting → Alert"
+
+"High 5xx error rate → Alert"
+
+"High request latency → Alert"
+
+"Node unavailable → Alert"
+
+The important part is not just installing Prometheus and Grafana. You should be able to explain what you're monitoring, why you're monitoring it, what an abnormal condition looks like, and what action should be taken when an alert fires.
+
+You can also intentionally create failures — kill pods, deploy a broken version, consume resources, etc. — and see whether your monitoring actually detects the problem.
+
+6. Security
+
+Think about security throughout the architecture instead of treating it as an afterthought.
+
+For example:
+
+- Private EKS worker nodes
+- Least-privilege IAM
+- Kubernetes RBAC
+- Secrets management
+- Security groups
+- Network policies
+- HTTPS/TLS
+- Container image scanning
+- Restricting unnecessary public access
+- Proper separation between public-facing and internal services
+
+Again, document why you chose each approach.
+
+7. Scalability and high availability
+
+Don't just deploy three pods because Kubernetes allows you to.
+
+Think about:
+
+- What happens when traffic increases?
+- How will the application scale?
+- What happens if a pod dies?
+- What happens if a node dies?
+- What happens if an AZ has a problem?
+- Should all replicas run on the same node?
+- How can you distribute workloads across AZs?
+- When should HPA scale the application?
+- What are the resource limits?
+
+Then implement things like HPA, multiple replicas, proper health checks, pod disruption budgets and topology considerations where appropriate.
+
+8. Documentation
+
+This is probably one of the most important parts.
+
+Don't just put a GitHub repository on your CV and say:
+
+"Deployed a microservices application on AWS EKS using Terraform."
+
+Create proper documentation and an architecture diagram.
+
+Document it like you're presenting a solution to a company:
+
+Requirement → Problem → Proposed Architecture → Alternatives → Decision → Implementation → Result
+
+For every major decision, explain why.
+
+For example:
+
+"I chose private worker nodes because the application workloads don't require direct Internet access. Public traffic enters through the ALB, which forwards requests to the Kubernetes services."
+
+Or:
+
+"I used HPA because this service experiences variable traffic and needs to automatically adjust the number of replicas based on workload."
+
+This demonstrates that you understand the engineering behind the tools rather than simply knowing their commands.
+
+And finally, treat the project as if you are actually responsible for it in production.
+
+Ask yourself:
+
+- What happens if an EC2 node dies?
+- What happens if a pod crashes?
+- What happens if an entire AZ becomes unavailable?
+- How do I deploy without downtime?
+- How do I roll back?
+- How do I detect an incident?
+- How do I troubleshoot it?
+- How do I secure it?
+- How does it scale?
+- How much does it cost?
+- What would I change if traffic increased 10x?
+- What would I change if the company had a very limited budget?
+
+If you can build a project like this and confidently explain the architecture, the trade-offs, the problems you encountered, how you solved them, and why you chose your approach, that demonstrates much more than simply having "AWS, Kubernetes and Terraform" on your CV.
+
+You don't necessarily need 10 different projects. One well-designed, well-documented project that you genuinely understand can give you a lot to talk about in an interview.

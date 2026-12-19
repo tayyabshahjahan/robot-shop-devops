@@ -1,0 +1,10 @@
+# Shell scripts, Terraform and manifests run on Linux: always LF, even when
+# checked out on Windows with core.autocrlf=true. CRLF breaks shebangs
+# ("/bin/sh^M: bad interpreter") inside containers.
+* text=auto eol=lf
+*.png  binary
+*.jpg  binary
+*.gif  binary
+*.ico  binary
+*.gz   binary
+*.jar  binary

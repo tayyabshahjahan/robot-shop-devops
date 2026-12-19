@@ -1,0 +1,6 @@
+html/vendor/
+html/var/cache/*
+html/var/log/*
+!html/var/cache/.gitkeep
+!html/var/log/.gitkeep
+Dockerfile

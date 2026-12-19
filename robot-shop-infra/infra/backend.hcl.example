@@ -1,0 +1,22 @@
+# Backend configuration values from the bootstrap project.
+#
+#   cd ../bootstrap && terraform output
+#
+# Copy this file to backend.hcl, paste the three values below, then:
+#
+#   terraform init -backend-config=backend.hcl
+#
+# backend.hcl is gitignored — it is environment-specific wiring, not code.
+# These values are not secret (they are resource names), but keeping them out
+# of the committed config means the same code can target a different account or
+# region without an edit.
+
+bucket = "robot-shop-tfstate-REPLACE_ME"
+region = "us-east-1"
+
+# Terraform 1.11+ prints a "Deprecated Parameter" warning for dynamodb_table
+# and suggests use_lockfile instead. It is a warning, not an error — DynamoDB
+# locking still works. To silence it, delete the line below and use
+# `use_lockfile = true` instead (requires Terraform >= 1.10); the bootstrap
+# project's DynamoDB table then becomes unused.
+dynamodb_table = "robot-shop-tfstate-lock"

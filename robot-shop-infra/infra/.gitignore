@@ -1,0 +1,40 @@
+# Provider binaries and module cache — regenerable via `terraform init`.
+.terraform/
+
+# STATE — this project's state lives in S3, so a local state file here means
+# something went wrong (an init without the backend, or a backend override).
+# Never commit it: this state contains the RDS endpoint, the Amazon MQ admin
+# password, and every resource ID in the environment.
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+
+# Environment-specific wiring, not code.
+backend.hcl
+terraform.tfvars
+*.auto.tfvars
+!terraform.tfvars.example
+
+# Plan files contain full resource values in plaintext, including secrets.
+*.tfplan
+tfplan
+tfplan.*
+plan.json
+
+# Override files are for local experiments and must not reach CI, where they
+# would silently change the backend or provider configuration.
+*_override.tf
+*_override.tf.json
+override.tf
+override.tf.json
+
+# Crash logs
+crash.log
+crash.*.log
+
+# CLI config with credentials
+.terraformrc
+terraform.rc
+
+# .terraform.lock.hcl IS committed on purpose — it pins provider versions so
+# every machine and CI runner resolves the same ones.

@@ -1,0 +1,114 @@
+###############################################################################
+# Public server — the only thing the Ingress routes to.
+#
+# API ROUTES ARE ALLOWLISTED, NOT PREFIX-PROXIED.
+# The original config forwarded /api/<service>/<anything> straight to each
+# backend, which exposed internal and debug endpoints to the internet:
+#   /api/user/users          every user record, passwords included
+#   /api/shipping/memory     allocates 25 MB per call -> trivial memory DoS
+#   /api/ratings/info.php    phpinfo(), including the pod's environment
+#   /api/ratings/server-status, /api/shipping/actuator/... and similar
+# Now only the exact routes the web UI (static/js/controller.js) and the load
+# generator call are proxied. Anything else under /api/ returns 404 from here
+# and never reaches a backend. Internal endpoints stay reachable inside the
+# cluster (useful for failure drills) but not through this proxy.
+###############################################################################
+server {
+    listen       8080;
+    server_name  localhost;
+    server_tokens off;
+
+    proxy_http_version 1.1;
+
+    location / {
+        root   /usr/share/nginx/html;
+        index  index.html index.htm;
+        ssi    on;
+    }
+
+    location /images/ {
+        expires 5s;
+        root   /usr/share/nginx/html;
+        try_files $uri /images/placeholder.png;
+    }
+
+    error_page   500 502 503 504  /50x.html;
+    location = /50x.html {
+        root   /usr/share/nginx/html;
+    }
+
+    # Each block: allowed routes in the nested regex location; everything else
+    # under the prefix falls through to `return 404`. `rewrite ... break`
+    # strips the /api/<service> prefix before proxying.
+
+    location /api/catalogue/ {
+        location ~ ^/api/catalogue/(categories|products|products/[^/]+|product/[^/]+|search/.+)$ {
+            rewrite ^/api/catalogue/(.*)$ /$1 break;
+            proxy_pass http://${CATALOGUE_HOST}:8080;
+        }
+        return 404;
+    }
+
+    location /api/user/ {
+        location ~ ^/api/user/(uniqueid|login|register|history/[^/]+)$ {
+            rewrite ^/api/user/(.*)$ /$1 break;
+            proxy_pass http://${USER_HOST}:8080;
+        }
+        return 404;
+    }
+
+    location /api/cart/ {
+        location ~ ^/api/cart/(cart/[^/]+|add/[^/]+/[^/]+/[^/]+|update/[^/]+/[^/]+/[^/]+|rename/[^/]+/[^/]+)$ {
+            rewrite ^/api/cart/(.*)$ /$1 break;
+            proxy_pass http://${CART_HOST}:8080;
+        }
+        return 404;
+    }
+
+    location /api/shipping/ {
+        location ~ ^/api/shipping/(codes|cities/[^/]+|match/[^/]+/[^/]+|calc/[^/]+|confirm/[^/]+)$ {
+            rewrite ^/api/shipping/(.*)$ /$1 break;
+            proxy_pass http://${SHIPPING_HOST}:8080;
+        }
+        return 404;
+    }
+
+    location /api/payment/ {
+        location ~ ^/api/payment/pay/[^/]+$ {
+            rewrite ^/api/payment/(.*)$ /$1 break;
+            proxy_pass http://${PAYMENT_HOST}:8080;
+        }
+        return 404;
+    }
+
+    location /api/ratings/ {
+        location ~ ^/api/ratings/api/(fetch/[^/]+|rate/[^/]+/[^/]+)$ {
+            rewrite ^/api/ratings/(.*)$ /$1 break;
+            proxy_pass http://${RATINGS_HOST}:8080;
+        }
+        return 404;
+    }
+
+    location /api/ {
+        return 404;
+    }
+}
+
+###############################################################################
+# Internal server — nginx metrics for a Prometheus exporter (monitoring phase).
+# Moved off the public port: the Service/Ingress expose only 8080, so this is
+# reachable only from inside the pod or via an explicit NetworkPolicy allow.
+###############################################################################
+server {
+    listen 8081;
+    server_tokens off;
+
+    location = /nginx_status {
+        stub_status on;
+        access_log off;
+    }
+
+    location / {
+        return 404;
+    }
+}

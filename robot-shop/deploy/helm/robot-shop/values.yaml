@@ -1,0 +1,238 @@
+# Robot Shop Helm chart. Environment-specific values (registry, tag, AWS
+# endpoints, IRSA roles) are generated from `terraform output` by
+# robot-shop-infra/scripts/deploy-app.sh into values-aws.generated.yaml; this
+# file holds everything that does not depend on the environment.
+
+image:
+  # <account>.dkr.ecr.<region>.amazonaws.com — required.
+  registry: ""
+  # ECR repositories are named robot-shop/<service> (robot-shop-infra/infra/ecr.tf).
+  repositoryPrefix: robot-shop
+  # Required. CI deploys the commit SHA; never "latest", so a rollback is
+  # `helm rollback` and every running pod maps to exactly one build.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+aws:
+  region: ""
+  vpcCidr: 10.0.0.0/16
+  # RDS address (no port) and Amazon MQ broker hostname (no scheme/port).
+  rdsHost: ""
+  mqHost: ""
+  # IRSA role ARNs from `terraform output irsa_role_arns`.
+  irsaRoleArns:
+    shipping: ""
+    ratings: ""
+  # In-database usernames — must match rds_iam_db_users in Terraform, because
+  # they are part of the rds-db:connect resource ARN in each role's policy.
+  rdsIamUsers:
+    shipping: shipping_svc
+    ratings: ratings_svc
+
+# Secrets come from AWS Secrets Manager through External Secrets Operator.
+# The ClusterSecretStore is installed by robot-shop-infra/k8s-platform.
+externalSecrets:
+  store: aws-secrets-manager
+  prefix: robot-shop
+  refreshInterval: 1h
+
+ingress:
+  enabled: true
+  className: nginx
+  # Namespace of the ingress controller: the only one allowed to reach web.
+  controllerNamespace: nginx-ingress
+  # Empty until a domain exists: the site is then served on the NLB hostname
+  # over plain HTTP (the controller runs with allowEmptyIngressHost).
+  host: ""
+  tls:
+    enabled: false
+    clusterIssuer: letsencrypt-staging
+    secretName: robot-shop-tls
+
+# Node pools from Terraform (var.node_groups). Every node is tainted, so each
+# workload must say which pool it belongs to.
+tiers:
+  general:
+    nodeSelector: { workload-tier: general }
+    tolerations:
+      - { key: capacity-type, operator: Equal, value: spot, effect: NoSchedule }
+  critical:
+    nodeSelector: { workload-tier: critical }
+    tolerations:
+      - { key: dedicated, operator: Equal, value: critical, effect: NoSchedule }
+
+# Shared defaults for every service container.
+defaults:
+  replicas: 2
+  # emptyDir mounted at each path; everything else is read-only.
+  writablePaths: [/tmp]
+
+# Per-service settings. `env` values go through `tpl`, so they may reference
+# other values ({{ .Values.aws.rdsHost }}). `secretEnv` maps an env var to a
+# key of a Kubernetes Secret created by the ExternalSecrets in this chart.
+services:
+  web:
+    tier: general
+    port: 8080
+    uid: 101
+    # nginx writes its temp files, the rendered config and its pid file.
+    writablePaths: [/tmp, /var/cache/nginx, /etc/nginx/conf.d]
+    env:
+      CATALOGUE_HOST: catalogue
+      USER_HOST: user
+      CART_HOST: cart
+      SHIPPING_HOST: shipping
+      PAYMENT_HOST: payment
+      RATINGS_HOST: ratings
+    readiness: { path: / }
+    liveness: { path: / }
+    resources:
+      requests: { cpu: 50m, memory: 64Mi }
+      limits: { memory: 128Mi }
+
+  catalogue:
+    tier: general
+    port: 8080
+    uid: 1000
+    secretEnv:
+      MONGO_URL: { secret: mongodb, key: catalogue-uri }
+    readiness: { path: /ready }
+    liveness: { path: /health }
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { memory: 256Mi }
+
+  user:
+    tier: general
+    port: 8080
+    uid: 1000
+    redisClient: true
+    secretEnv:
+      MONGO_URL: { secret: mongodb, key: user-uri }
+    readiness: { path: /ready }
+    liveness: { path: /health }
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { memory: 256Mi }
+
+  cart:
+    tier: general
+    port: 8080
+    uid: 1000
+    redisClient: true
+    env:
+      CATALOGUE_HOST: catalogue
+    readiness: { path: /ready }
+    liveness: { path: /health }
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { memory: 256Mi }
+
+  shipping:
+    tier: general
+    port: 8080
+    uid: 10001
+    env:
+      CART_ENDPOINT: cart:8080
+      DB_HOST: "{{ .Values.aws.rdsHost }}"
+      DB_NAME: cities
+      DB_AUTH: iam
+      DB_USER: "{{ .Values.aws.rdsIamUsers.shipping }}"
+      AWS_REGION: "{{ .Values.aws.region }}"
+    readiness: { path: /health }
+    liveness: { path: /health }
+    # Spring Boot on Java 8 takes 30-60s to start on a small node; without a
+    # startup probe the liveness probe would kill it mid-boot in a loop.
+    startup: { path: /health, failureThreshold: 36 }
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 768Mi }
+
+  payment:
+    # On-Demand: a Spot reclaim mid-checkout costs more than the saving.
+    tier: critical
+    port: 8080
+    uid: 10001
+    env:
+      CART_HOST: cart
+      USER_HOST: user
+      AMQP_HOST: "{{ .Values.aws.mqHost }}"
+      AMQP_TLS: "true"
+      AMQP_PORT: "5671"
+      # Empty skips the external gateway call (see payment.py).
+      PAYMENT_GATEWAY: ""
+    secretEnv:
+      AMQP_USER: { secret: payment-amqp, key: username }
+      AMQP_PASS: { secret: payment-amqp, key: password }
+    readiness: { path: /health }
+    liveness: { path: /health }
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { memory: 256Mi }
+
+  ratings:
+    tier: general
+    port: 8080
+    uid: 33
+    # Apache's runtime/lock dirs and Symfony's cache/log dir.
+    writablePaths: [/tmp, /var/run/apache2, /var/lock/apache2, /var/www/html/var]
+    env:
+      CATALOGUE_URL: http://catalogue:8080
+      DB_HOST: "{{ .Values.aws.rdsHost }}"
+      DB_NAME: ratings
+      DB_AUTH: iam
+      DB_USER: "{{ .Values.aws.rdsIamUsers.ratings }}"
+      AWS_REGION: "{{ .Values.aws.region }}"
+    secretEnv:
+      APP_SECRET: { secret: ratings-app, key: APP_SECRET }
+    # /_health checks the database; liveness only checks Apache answers, so a
+    # database outage marks pods unready instead of restarting them.
+    readiness: { path: /_health }
+    liveness: { tcp: true }
+    resources:
+      requests: { cpu: 50m, memory: 128Mi }
+      limits: { memory: 256Mi }
+
+  dispatch:
+    tier: general
+    # No port, no Service: dispatch only consumes from RabbitMQ.
+    uid: 65532
+    writablePaths: []
+    env:
+      AMQP_HOST: "{{ .Values.aws.mqHost }}"
+      AMQP_TLS: "true"
+      AMQP_PORT: "5671"
+    secretEnv:
+      AMQP_USER: { secret: dispatch-amqp, key: username }
+      AMQP_PASS: { secret: dispatch-amqp, key: password }
+    resources:
+      requests: { cpu: 20m, memory: 32Mi }
+      limits: { memory: 64Mi }
+
+# In-cluster Redis-compatible store (Valkey) with Sentinel for failover.
+# Valkey rather than Redis: Redis 7.4+ is no longer under an open-source
+# licence; Valkey is the BSD-licensed fork and is protocol-compatible.
+redis:
+  image: valkey/valkey:9.0.9-alpine
+  replicas: 3
+  quorum: 2
+  masterName: mymaster
+  downAfterMs: 5000
+  # Members prefer this pool but may use any: each must sit on its own node
+  # (see templates/redis.yaml), and the On-Demand pool can be only 2 nodes.
+  preferredTier: critical
+  storage: { size: 1Gi, storageClass: gp3 }
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+  sentinelResources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 64Mi }
+
+# Outbound access beyond the cluster, used by the NetworkPolicies.
+egress:
+  # Atlas has no fixed IPs to allow-list from inside the VPC, so MongoDB is
+  # allowed to any address, on its port only.
+  mongodbPort: 27017
+  # Set when PAYMENT_GATEWAY is used: payment may then call out on 443.
+  paymentGateway: false

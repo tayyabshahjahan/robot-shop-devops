@@ -1,0 +1,179 @@
+{{- /*
+Zero-trust networking for the namespace: deny everything, then allow exactly
+the calls the code makes. The call graph below was read from the services'
+source, not from the design doc (which listed only web -> backends):
+
+  web      -> catalogue, user, cart, shipping, payment, ratings
+  cart     -> catalogue
+  payment  -> user, cart              (+ RabbitMQ, + gateway if enabled)
+  shipping -> cart                    (+ RDS, + STS for IRSA)
+  ratings  -> catalogue               (+ RDS, + STS for IRSA)
+  dispatch -> (nothing in-cluster)    (+ RabbitMQ only; no inbound at all)
+
+Ingress rules are derived from the same graph, so adding a call means editing
+one line here. Enforced by the VPC CNI network policy agent, switched on in
+robot-shop-infra/infra/eks.tf (without it these objects would do nothing).
+*/}}
+{{- $calls := dict
+  "web"      (list "catalogue" "user" "cart" "shipping" "payment" "ratings")
+  "cart"     (list "catalogue")
+  "payment"  (list "user" "cart")
+  "shipping" (list "cart")
+  "ratings"  (list "catalogue")
+  "catalogue" (list)
+  "user"     (list)
+  "dispatch" (list)
+}}
+{{- $vpc := .Values.aws.vpcCidr }}
+{{- $anywhere := "0.0.0.0/0" }}
+{{- /* External egress per workload: list of {cidr, port}. */}}
+{{- $external := dict
+  "catalogue" (list (dict "cidr" $anywhere "port" .Values.egress.mongodbPort))
+  "user"      (list (dict "cidr" $anywhere "port" .Values.egress.mongodbPort))
+  "shipping"  (list (dict "cidr" $vpc "port" 3306) (dict "cidr" $anywhere "port" 443))
+  "ratings"   (list (dict "cidr" $vpc "port" 3306) (dict "cidr" $anywhere "port" 443))
+  "payment"   (list (dict "cidr" $vpc "port" 5671))
+  "dispatch"  (list (dict "cidr" $vpc "port" 5671))
+}}
+{{- if .Values.egress.paymentGateway }}
+{{- $_ := set $external "payment" (append (get $external "payment") (dict "cidr" $anywhere "port" 443)) }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  labels:
+    {{- include "robot-shop.labels" (dict "name" "network-policy" "root" $) | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  labels:
+    {{- include "robot-shop.labels" (dict "name" "network-policy" "root" $) | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+{{- range $name, $targets := $calls }}
+{{- $callers := list }}
+{{- range $caller, $t := $calls }}{{ if has $name $t }}{{ $callers = append $callers $caller }}{{ end }}{{ end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "robot-shop.labels" (dict "name" $name "root" $) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: {{ $name }} }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- if eq $name "web" }}
+    # Only the ingress controller reaches web from outside the namespace.
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $.Values.ingress.controllerNamespace }} }
+      ports:
+        - { protocol: TCP, port: 8080 }
+    {{- end }}
+    {{- if $callers }}
+    - from:
+        {{- range $callers }}
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: {{ . }} }
+        {{- end }}
+      ports:
+        - { protocol: TCP, port: 8080 }
+    {{- end }}
+  egress:
+    {{- if $targets }}
+    - to:
+        {{- range $targets }}
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: {{ . }} }
+        {{- end }}
+      ports:
+        - { protocol: TCP, port: 8080 }
+    {{- end }}
+    {{- if index $.Values.services $name | default dict | dig "redisClient" false }}
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: redis }
+      ports:
+        - { protocol: TCP, port: 6379 }
+        - { protocol: TCP, port: 26379 }
+    {{- end }}
+    {{- range (get $external $name | default list) }}
+    - to:
+        - ipBlock: { cidr: {{ .cidr }} }
+      ports:
+        - { protocol: TCP, port: {{ .port }} }
+    {{- end }}
+{{- end }}
+---
+# Redis: clients (cart, user) and the members themselves (replication and
+# Sentinel gossip) — nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis
+  labels:
+    {{- include "robot-shop.labels" (dict "name" "redis" "root" $) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: redis }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: cart }
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: user }
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: redis }
+      ports:
+        - { protocol: TCP, port: 6379 }
+        - { protocol: TCP, port: 26379 }
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: redis }
+      ports:
+        - { protocol: TCP, port: 6379 }
+        - { protocol: TCP, port: 26379 }
+---
+# One-shot setup Jobs run by robot-shop-infra/scripts (seed data, broker users).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: setup-jobs
+  labels:
+    {{- include "robot-shop.labels" (dict "name" "network-policy" "root" $) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/component: setup-job }
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - ipBlock: { cidr: {{ $vpc }} }
+      ports:
+        - { protocol: TCP, port: 3306 }   # RDS seed
+        - { protocol: TCP, port: 443 }    # Amazon MQ management API
+    - to:
+        - ipBlock: { cidr: 0.0.0.0/0 }
+      ports:
+        - { protocol: TCP, port: {{ .Values.egress.mongodbPort }} }   # Atlas seed

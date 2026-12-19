@@ -1,0 +1,43 @@
+{{- if .Values.ingress.enabled }}
+{{- $tls := and .Values.ingress.tls.enabled .Values.ingress.host }}
+{{- if and .Values.ingress.tls.enabled (not .Values.ingress.host) }}
+{{- fail "ingress.tls.enabled needs ingress.host: a certificate is issued for a hostname" }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  labels:
+    {{- include "robot-shop.labels" (dict "name" "web" "root" $) | nindent 4 }}
+  {{- if $tls }}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ .Values.ingress.tls.clusterIssuer }}
+    # F5's controller rejects a second Ingress for the same host, which is what
+    # cert-manager's HTTP-01 solver would create; edit this one instead.
+    acme.cert-manager.io/http01-edit-in-place: "true"
+    nginx.org/redirect-to-https: "true"
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if $tls }}
+  tls:
+    - hosts: [{{ .Values.ingress.host | quote }}]
+      secretName: {{ .Values.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    - {{- with .Values.ingress.host }}
+      host: {{ . | quote }}
+      {{- end }}
+      http:
+        paths:
+          # Only web is exposed. It serves the UI and proxies an allowlist of
+          # API routes to the backends (web/default.conf.template); no backend
+          # Service is reachable from outside directly.
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  name: http
+{{- end }}

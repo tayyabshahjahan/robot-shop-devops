@@ -1,0 +1,51 @@
+#
+# web — nginx: serves the static UI and proxies an allowlist of API routes.
+#
+# nginx:1.21.6 (2022, Debian, root) -> nginx:1.30-alpine (current stable),
+# running as the unprivileged nginx user (uid 101).
+#
+# The Instana nginx tracing build stage was removed: it downloaded a module
+# built for exactly nginx 1.21.6, which pinned nginx to that version, and it
+# only ran when an Instana agent key was supplied. Browser-side Instana EUM is
+# still available via INSTANA_EUM_KEY (see entrypoint.sh).
+#
+FROM nginx:1.30-alpine
+
+ENV CATALOGUE_HOST=catalogue \
+    USER_HOST=user \
+    CART_HOST=cart \
+    SHIPPING_HOST=shipping \
+    PAYMENT_HOST=payment \
+    RATINGS_HOST=ratings
+
+# Run as non-root:
+#  - drop the `user` directive (only meaningful when started as root);
+#  - move the pid file somewhere the nginx user can write;
+#  - give that user the two places it writes at runtime: the cache/temp dir
+#    and conf.d, where the config is rendered.
+# The stock default.conf (a second server on port 80) is removed.
+#
+# Read-only root filesystem (Kubernetes): only /var/cache/nginx, conf.d and
+# /tmp need to be writable, and they hold nothing shipped in the image, so each
+# can be an emptyDir. That is why the template lives in /etc/nginx/templates
+# and not in conf.d (an emptyDir there would hide it), and why eum.html is
+# created here at build time rather than by the entrypoint.
+RUN sed -i -e '/^user /d' -e 's#^pid .*#pid /tmp/nginx.pid;#' /etc/nginx/nginx.conf \
+ && grep -q '^pid /tmp/nginx.pid;' /etc/nginx/nginx.conf \
+ && rm -f /etc/nginx/conf.d/default.conf \
+ && mkdir -p /etc/nginx/templates \
+ && chown -R nginx:nginx /var/cache/nginx /etc/nginx/conf.d
+
+COPY --chmod=755 entrypoint.sh /entrypoint.sh
+COPY default.conf.template /etc/nginx/templates/default.conf.template
+COPY static /usr/share/nginx/html
+RUN cp /usr/share/nginx/html/empty.html /usr/share/nginx/html/eum.html \
+ && chown nginx:nginx /usr/share/nginx/html/eum.html
+
+USER nginx
+
+# 8080: public site (the only port the Service/Ingress exposes)
+# 8081: internal nginx_status for a metrics exporter
+EXPOSE 8080 8081
+
+ENTRYPOINT ["/entrypoint.sh"]

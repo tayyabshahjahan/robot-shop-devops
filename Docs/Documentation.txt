@@ -1,0 +1,56 @@
+Base application
+
+Repo: instana/robot-shop, 8 services (web, catalogue, user, cart, payment, shipping, ratings, dispatch), polyglot (Node, Java, Python, Go, PHP), no built-in security or IaC, actively maintained
+
+Communication pattern, confirmed from source
+
+web is the single front door, calls all six backend services directly (catalogue, user, cart, shipping, payment, ratings)
+dispatch is a pure background worker, only consumes from RabbitMQ, never called directly
+payment → RabbitMQ → dispatch is the one async, event-driven link in the system; everything else is synchronous REST
+
+Trust boundary
+
+Only web is public-facing (reached via Ingress/ALB)
+All six backend services + dispatch are internal-only, reachable only from web (or the queue, for dispatch)
+
+Traffic pattern
+
+Realistic baseline with defined spikes, will be modeled using Locust's LoadTestShape to simulate a flash-sale-style curve, weighted toward catalogue/cart, moderate on payment, minimal on ratings/shipping
+
+Budget
+
+Tight, startup-style budget ceiling, deliberately forces trade-offs: single NAT Gateway (not one-per-AZ), smaller instance types with HPA instead of over-provisioned headroom, Spot instances for non-critical services, conservative minReplicas, On-Demand reserved for payment specifically
+
+HA target
+
+HA required across the system except the NAT Gateway, single NAT accepted as a named, documented trade-off (affects outbound-only traffic during an AZ failure, not inbound or inter-service traffic)
+
+Data layer
+
+MongoDB → MongoDB Atlas (managed, multi-node replica set, automatic failover)
+MySQL → AWS RDS, Multi-AZ applied selectively based on criticality
+Redis → self-hosted in-cluster via StatefulSet (Sentinel or similar for HA), deliberately kept in Kubernetes to demonstrate StatefulSet/PVC competence, tied to cart
+RabbitMQ → Amazon MQ (managed)
+
+Phase 2 Decisions:
+
+Network Layout
+Chose a 10.0.0.0/16 VPC with 2 AZs (not 3), each with a public and private subnet pair. 2 AZs gives genuine multi-AZ HA at your project's stated traffic scale without the added cost/complexity a third AZ would add without proportional benefit, since replica counts at this scale wouldn't distribute meaningfully across three zones. A single NAT Gateway was chosen over one-per-AZ specifically to control cost, accepted as a deliberate, documented trade-off: it doesn't affect inbound traffic, inter-service communication, or database access (all unaffected by NAT), only outbound internet access from private subnets during a NAT-AZ-specific outage.
+
+IAM Strategy
+Applied least-privilege via IRSA rather than a shared broad node role. Since most of the 8 app services never call AWS APIs directly (they communicate over HTTP/internal networking), most require no custom IAM policy at all, only the standard node-level baseline. Where a service does need AWS access (MySQL via RDS), IAM database authentication was chosen over static credentials, since it's scoped, auditable, and avoids long-lived secrets. Terraform's own execution identity uses OIDC federation instead of static access keys, avoiding stored credentials in CI/CD.
+
+RBAC Strategy
+Followed the same least-privilege principle inside the cluster. Each app service gets its own ServiceAccount but no Role, since none require Kubernetes API access, this is the correct least-privilege outcome, not an oversight. RBAC is only meaningfully applied to components that actually need in-cluster API access: Nginx Ingress (via its official Helm chart's ClusterRole), the CI/CD deploy identity (namespace-scoped, limited to exactly the resources deploys touch), and Redis's Sentinel discovery mechanism.
+
+Trust Boundaries
+Established a strict hub-and-spoke pattern, confirmed directly from source code rather than assumed: only web is public-facing, and only web is trusted to call the six backend services. dispatch has no inbound path at all, it's purely event-driven off RabbitMQ. This concentrates the highest blast radius in web and Nginx by design, both receive the most security scrutiny (image scanning, patching discipline) as a result, while backend services are isolated from each other laterally, a compromise of one doesn't grant a path to another.
+
+Network Policy
+Default-deny-all as the baseline, with explicit allow rules matching the confirmed trust boundary precisely, nothing permitted that wasn't already justified by real communication patterns. Connections are enforced as caller-initiates-only in both directions (egress on the initiator, matching ingress on the receiver), so no downstream component, whether a database or backend service, can use an existing connection to reach back into whatever called it. External managed services (Atlas, RDS, Amazon MQ) get egress-only ipBlock rules since they aren't Kubernetes pods and have no ingress concept to configure.
+
+Scaling Approach
+Scaling is tiered by each service's actual role in the stated traffic pattern, not applied uniformly. web and catalogue/cart get the most aggressive HPA since they absorb the bulk of spike traffic. payment/user get moderate HPA with higher baseline replica floors to offset JVM cold-start behavior. shipping/ratings get minimal or no autoscaling, reflecting genuinely flat demand, avoiding unnecessary cost. dispatch uses KEDA to scale on RabbitMQ/Amazon MQ queue depth instead of CPU, since queue backlog, not compute usage, is its real bottleneck signal, with scale-to-zero enabled since it's not user-facing.
+
+DNS/TLS
+Domain sourced via GitHub Student Pack, DNS managed through a Route 53 hosted zone with an Alias record (not CNAME) pointing to the NLB, chosen because Alias works at the zone apex and resolves directly to the NLB without an extra lookup. TLS terminates at the Nginx Ingress layer via cert-manager and Let's Encrypt rather than at the NLB/ACM, keeping the security boundary Kubernetes-native, consistent with choosing Nginx over AWS Load Balancer Controller earlier. Internal service-to-service traffic remains plain HTTP, relying on Network Policy isolation rather than encryption-in-transit, a stated scope decision rather than an oversight.

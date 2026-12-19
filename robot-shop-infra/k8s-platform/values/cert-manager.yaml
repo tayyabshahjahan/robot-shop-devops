@@ -1,0 +1,22 @@
+crds:
+  enabled: true
+  keep: true
+
+# Every node is tainted; cert-manager runs on the Spot pool. A reclaim only
+# pauses certificate renewal for a minute — certificates are valid for 90 days
+# and renewed 30 days early.
+tolerations: &spot
+  - { key: capacity-type, operator: Equal, value: spot, effect: NoSchedule }
+webhook:
+  tolerations: *spot
+cainjector:
+  tolerations: *spot
+startupapicheck:
+  tolerations: *spot
+
+resources:
+  requests: { cpu: 20m, memory: 64Mi }
+  limits: { memory: 256Mi }
+
+prometheus:
+  enabled: false   # monitoring is a later phase

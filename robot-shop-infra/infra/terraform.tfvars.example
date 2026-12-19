@@ -1,0 +1,82 @@
+###############################################################################
+# Copy to terraform.tfvars and adjust. terraform.tfvars is gitignored.
+#
+# Only eks_public_access_cidrs and github_repository are REQUIRED — everything
+# else has a working default and is shown here for visibility.
+###############################################################################
+
+# -----------------------------------------------------------------------------
+# REQUIRED
+# -----------------------------------------------------------------------------
+
+# Your public IP as a /32. Find it with:
+#   curl -s https://checkip.amazonaws.com
+#
+# This is the allowlist for the EKS public API endpoint. Most home connections
+# get a dynamic address — if kubectl starts timing out for no clear reason,
+# re-check this first. 0.0.0.0/0 is rejected by a validation rule.
+eks_public_access_cidrs = ["203.0.113.42/32"]
+
+# The repository whose GitHub Actions workflows may assume the CI role, as
+# "owner/repo". This is the primary security control on that role.
+# Set enable_github_oidc = false to skip the OIDC setup entirely.
+github_repository = "your-org/robot-shop-infra"
+
+# -----------------------------------------------------------------------------
+# Core
+# -----------------------------------------------------------------------------
+
+aws_region   = "us-east-1"
+project_name = "robot-shop"
+environment  = "dev"
+cluster_name = "robot-shop"
+
+# Pinned deliberately. 1.36 is the current AWS default; check
+# `aws eks describe-cluster-versions` before changing.
+kubernetes_version = "1.36"
+
+vpc_cidr = "10.0.0.0/16"
+az_count = 2
+
+# -----------------------------------------------------------------------------
+# Data layer
+# -----------------------------------------------------------------------------
+
+rds_engine_version          = "8.0.46"
+rds_instance_class          = "db.t4g.micro"
+rds_allocated_storage       = 20
+rds_multi_az                = false # documented cost trade-off — see rds.tf
+rds_backup_retention_period = 7
+
+mq_engine_version     = "3.13"
+mq_host_instance_type = "mq.t3.micro"
+mq_deployment_mode    = "SINGLE_INSTANCE" # documented cost trade-off — see mq.tf
+
+# -----------------------------------------------------------------------------
+# Teardown behaviour — these defaults suit a project that will be destroyed.
+# Reverse all three for anything longer-lived.
+# -----------------------------------------------------------------------------
+
+rds_skip_final_snapshot      = true
+rds_deletion_protection      = false
+ecr_force_delete             = true
+secrets_recovery_window_days = 0
+
+# -----------------------------------------------------------------------------
+# Optional
+# -----------------------------------------------------------------------------
+
+# Exact state bucket name from the bootstrap outputs, used only to scope the CI
+# role's S3 permissions. Leave unset to fall back to the "robot-shop-tfstate-*"
+# name pattern, which works without pasting anything.
+# state_bucket_name     = "robot-shop-tfstate-a17f3c9d"
+# state_lock_table_name = "robot-shop-tfstate-lock"
+
+# Strongly recommended before letting CI apply unattended — the only hard
+# ceiling on a role that is able to create IAM roles.
+# ci_role_permissions_boundary_arn = "arn:aws:iam::123456789012:policy/ci-boundary"
+
+# additional_tags = {
+#   Owner     = "platform-team"
+#   CostCenter = "engineering"
+# }
