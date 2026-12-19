@@ -56,3 +56,22 @@ variable "ecr_untagged_expire_days" {
   type        = number
   default     = 7
 }
+
+variable "github_oidc_sub_prefix" {
+  description = <<-EOT
+    The repository part of GitHub's OIDC `sub` claim, up to (not including)
+    ":ref:...". Empty means the classic "repo:<owner>/<repo>". Repositories
+    created since GitHub introduced immutable subjects send
+    "repo:<owner>@<owner-id>/<repo>@<repo-id>" instead; read yours with
+    `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`
+    (sub_claim_prefix). The IDs make the trust survive renames and stop a
+    re-created repository with the same name from inheriting it.
+  EOT
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.github_oidc_sub_prefix == "" || can(regex("^repo:[^*?]+$", var.github_oidc_sub_prefix))
+    error_message = "github_oidc_sub_prefix must start with \"repo:\" and contain no wildcards."
+  }
+}

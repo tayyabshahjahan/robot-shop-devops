@@ -57,7 +57,7 @@ data "aws_iam_policy_document" "ci_push_trust" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repository}:ref:refs/heads/${var.github_push_branch}"]
+      values   = ["${local.github_sub_prefix}:ref:refs/heads/${var.github_push_branch}"]
     }
   }
 }
@@ -101,4 +101,8 @@ resource "aws_iam_role_policy" "ci_push" {
   name   = "ecr-push"
   role   = aws_iam_role.ci_push.id
   policy = data.aws_iam_policy_document.ci_push.json
+}
+
+locals {
+  github_sub_prefix = var.github_oidc_sub_prefix != "" ? var.github_oidc_sub_prefix : "repo:${var.github_repository}"
 }

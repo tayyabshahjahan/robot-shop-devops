@@ -135,7 +135,7 @@ data "aws_iam_policy_document" "github_ci_assume_role" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repository}:ref:refs/heads/${var.github_branch}"]
+      values   = ["${local.github_sub_prefix}:ref:refs/heads/${var.github_branch}"]
     }
   }
 }
@@ -776,4 +776,8 @@ resource "aws_iam_role_policy_attachment" "ci" {
 
   role       = aws_iam_role.github_ci[0].name
   policy_arn = aws_iam_policy.ci[each.key].arn
+}
+
+locals {
+  github_sub_prefix = var.github_oidc_sub_prefix != "" ? var.github_oidc_sub_prefix : "repo:${var.github_repository}"
 }
