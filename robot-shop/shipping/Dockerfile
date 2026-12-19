@@ -3,10 +3,11 @@
 #
 # The original used debian:10 + apt-get maven (Debian 10 repos are gone) and an
 # openjdk:8-jdk runtime (the openjdk image was removed from Docker Hub).
-# Eclipse Temurin is the maintained successor. Java 8 is kept because the app
-# targets Spring Boot 2.3 / java.version 1.8; moving off it is a separate change.
+# Eclipse Temurin is the maintained successor. Java 21 (current LTS) because the
+# app is on Spring Boot 4, which needs Java 17+; Spring Boot 2.3 on Java 8 was
+# past end of support and its libraries carried critical CVEs.
 #
-FROM maven:3.9-eclipse-temurin-8 AS build
+FROM maven:3.9-eclipse-temurin-21 AS build
 
 WORKDIR /opt/shipping
 
@@ -26,7 +27,15 @@ RUN mvn -B -q package
 #
 # Run
 #
-FROM eclipse-temurin:8-jre
+FROM eclipse-temurin:21-jre
+
+# Apply Ubuntu security fixes published since the base image was built.
+# pebble is Ubuntu's service manager, built with its own Go toolchain; the
+# container runs java directly and never uses it.
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
+ && rm -f /usr/bin/pebble
 
 WORKDIR /opt/shipping
 
@@ -37,14 +46,16 @@ ENV CART_ENDPOINT=cart:8080
 # server certificate against the JVM trust store. The bundle holds many certs
 # and keytool imports only one per call, so it is split first.
 ADD https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /tmp/rds-bundle.pem
-RUN cd /tmp \
- && awk 'BEGIN{n=0} /BEGIN CERTIFICATE/{n++} {print > ("rds-ca-" n ".pem")}' rds-bundle.pem \
+WORKDIR /tmp/rds-ca
+RUN awk 'BEGIN{n=0} /BEGIN CERTIFICATE/{n++} {print > ("rds-ca-" n ".pem")}' /tmp/rds-bundle.pem \
  && for f in rds-ca-*.pem; do \
       keytool -importcert -noprompt -storepass changeit \
         -keystore "$JAVA_HOME/lib/security/cacerts" -alias "$f" -file "$f" >/dev/null; \
     done \
- && echo "imported $(ls rds-ca-*.pem | wc -l) RDS CA certificates" \
- && rm -f /tmp/rds-*.pem
+ && set -- rds-ca-*.pem && echo "imported $# RDS CA certificates" \
+ && rm -rf /tmp/rds-bundle.pem /tmp/rds-ca
+
+WORKDIR /opt/shipping
 
 # Size the heap from the container memory limit instead of a fixed -Xmx768m,
 # which would OOMKill under any Kubernetes limit below ~900Mi.

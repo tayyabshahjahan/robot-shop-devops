@@ -1,0 +1,9 @@
+# Hadolint settings for the Dockerfiles CI builds (see .github/workflows/ci.yml).
+failure-threshold: warning
+ignored:
+  # Pin versions in apt-get / apk add. Base images are pinned by tag and every
+  # build applies the distribution's security updates; exact OS package pins
+  # stop resolving as soon as the distro publishes a fix, which breaks builds
+  # for no security gain.
+  - DL3008
+  - DL3018

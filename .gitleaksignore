@@ -1,0 +1,6 @@
+# False positives, by exact fingerprint (commit:file:rule:line) so a real secret
+# added to the same file is still reported.
+#
+# setup-mq-users.sh: curl -u "$ADMIN_USER:$ADMIN_PASS" expands variables read
+# from Secrets Manager at run time; there is no literal credential.
+20e849eaa6aec22be338d1dcc049121effb8eb71:robot-shop-infra/scripts/setup-mq-users.sh:curl-auth-user:69

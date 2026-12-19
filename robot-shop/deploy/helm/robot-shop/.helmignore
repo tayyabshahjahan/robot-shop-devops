@@ -3,3 +3,5 @@
 *.bak
 *.tmp
 values-*.local.yaml
+# CI-only values
+ci/

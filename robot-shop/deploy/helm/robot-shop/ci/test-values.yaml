@@ -1,0 +1,12 @@
+# Values used only by CI to render and schema-check the chart (helm lint,
+# helm template | kubeconform). Fake but well-formed AWS identifiers.
+image:
+  registry: 111122223333.dkr.ecr.us-east-1.amazonaws.com
+  tag: 0123456789ab
+aws:
+  region: us-east-1
+  rdsHost: robot-shop-ci.abcdefghijkl.us-east-1.rds.amazonaws.com
+  mqHost: b-00000000-0000-0000-0000-000000000000.mq.us-east-1.on.aws
+  irsaRoleArns:
+    shipping: arn:aws:iam::111122223333:role/robot-shop-ci-shipping-irsa
+    ratings: arn:aws:iam::111122223333:role/robot-shop-ci-ratings-irsa

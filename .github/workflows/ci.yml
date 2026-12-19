@@ -1,0 +1,295 @@
+# Continuous integration: runs on every pull request and every push to main.
+#
+# Needs no AWS access and no cluster. Everything here can be reproduced on a
+# laptop: the linters and scanners run as the same pinned container images.
+#
+#   changes     which parts of the repo changed (skips unaffected jobs)
+#   dockerfile  hadolint on the Dockerfiles we build
+#   shell       shellcheck on the scripts we run
+#   helm        helm lint + render + kubeconform schema check
+#   terraform   fmt + validate for bootstrap/ and infra/
+#   secrets     gitleaks over the git history
+#   images      build each changed image, scan it with Trivy
+#   e2e         whole stack in docker compose + tests/smoke.sh (a real purchase)
+#
+# Supply chain: every third-party action is pinned to a full commit SHA (a tag
+# can be moved to malicious code; a SHA cannot), with the tag in a comment.
+# Tool images are pinned by version.
+
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege: jobs that need more ask for it themselves.
+permissions:
+  contents: read
+
+# A new push to the same branch or PR cancels the run it supersedes.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HADOLINT_IMAGE: hadolint/hadolint:v2.14.0
+  SHELLCHECK_IMAGE: koalaman/shellcheck:v0.11.0
+  KUBECONFORM_IMAGE: ghcr.io/yannh/kubeconform:v0.8.0
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
+  KUBERNETES_VERSION: "1.36.0"   # matches infra var.eks_cluster_version
+  TERRAFORM_VERSION: "1.15.8"
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      services: ${{ steps.filter.outputs.changes }}
+      app: ${{ steps.app.outputs.any }}
+      chart: ${{ steps.other.outputs.chart }}
+      terraform: ${{ steps.other.outputs.terraform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # One filter per image. The output `changes` is the JSON list of filters
+      # that matched, which becomes the build matrix. Editing this workflow
+      # rebuilds everything.
+      - id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            ci: &ci
+              - .github/workflows/ci.yml
+              - .hadolint.yaml
+            web:       [*ci, 'robot-shop/web/**']
+            catalogue: [*ci, 'robot-shop/catalogue/**']
+            user:      [*ci, 'robot-shop/user/**']
+            cart:      [*ci, 'robot-shop/cart/**']
+            payment:   [*ci, 'robot-shop/payment/**']
+            shipping:  [*ci, 'robot-shop/shipping/**']
+            ratings:   [*ci, 'robot-shop/ratings/**']
+            dispatch:  [*ci, 'robot-shop/dispatch/**']
+            db-seed:   [*ci, 'robot-shop/mysql/**']
+      - id: app
+        run: |
+          # "ci" is a helper filter, not an image.
+          list='${{ steps.filter.outputs.changes }}'
+          any=$(echo "$list" | python3 -c 'import json,sys; print("true" if [x for x in json.load(sys.stdin) if x != "ci"] else "false")')
+          echo "any=$any" >> "$GITHUB_OUTPUT"
+      - id: other
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            chart:
+              - .github/workflows/ci.yml
+              - robot-shop/deploy/**
+            terraform:
+              - .github/workflows/ci.yml
+              - robot-shop-infra/bootstrap/**
+              - robot-shop-infra/infra/**
+
+  dockerfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: hadolint
+        run: |
+          status=0
+          for f in robot-shop/{web,catalogue,user,cart,payment,shipping,ratings,dispatch}/Dockerfile robot-shop/mysql/seed/Dockerfile; do
+            echo "::group::$f"
+            docker run --rm -i -v "$PWD/.hadolint.yaml:/.config/hadolint.yaml:ro" "$HADOLINT_IMAGE" \
+              hadolint -c /.config/hadolint.yaml --format tty - < "$f" || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: shellcheck
+        run: |
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt "$SHELLCHECK_IMAGE" -S warning \
+            robot-shop-infra/scripts/*.sh \
+            robot-shop-infra/k8s-platform/install.sh \
+            robot-shop/deploy/helm/robot-shop/files/*.sh \
+            robot-shop/tests/*.sh \
+            robot-shop/web/entrypoint.sh
+
+  helm:
+    needs: changes
+    if: needs.changes.outputs.chart == 'true'
+    runs-on: ubuntu-latest
+    env:
+      CHART: robot-shop/deploy/helm/robot-shop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.2.3
+      - name: lint
+        run: helm lint "$CHART" -f "$CHART/ci/test-values.yaml" --strict
+      - name: the chart refuses to render without a registry and tag
+        run: |
+          if helm template robot-shop "$CHART" >/dev/null 2>&1; then
+            echo "chart rendered with no image.registry/image.tag; the required() guards are gone" >&2
+            exit 1
+          fi
+      - name: render and validate against Kubernetes ${{ env.KUBERNETES_VERSION }} schemas
+        run: |
+          helm template robot-shop "$CHART" -n robot-shop -f "$CHART/ci/test-values.yaml" > rendered.yaml
+          # CRDs (ExternalSecret) come from the datree CRD catalog.
+          docker run --rm -i "$KUBECONFORM_IMAGE" -strict -summary \
+            -kubernetes-version "$KUBERNETES_VERSION" \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            - < rendered.yaml
+
+  terraform:
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [robot-shop-infra/bootstrap, robot-shop-infra/infra]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+      - name: fmt
+        run: terraform -chdir=${{ matrix.dir }} fmt -check -recursive -diff
+      # -backend=false: validation needs providers and modules, not state or AWS.
+      - name: init
+        run: terraform -chdir=${{ matrix.dir }} init -backend=false -input=false
+      - name: validate
+        run: terraform -chdir=${{ matrix.dir }} validate
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # the whole history, not just the last commit
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
+            git /repo --no-banner --redact --verbose
+
+  images:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # upload Trivy results to the Security tab
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+        exclude:
+          - service: ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: build context
+        id: ctx
+        run: |
+          if [ "${{ matrix.service }}" = db-seed ]; then
+            echo "context=robot-shop/mysql" >> "$GITHUB_OUTPUT"
+            echo "file=robot-shop/mysql/seed/Dockerfile" >> "$GITHUB_OUTPUT"
+          else
+            echo "context=robot-shop/${{ matrix.service }}" >> "$GITHUB_OUTPUT"
+            echo "file=robot-shop/${{ matrix.service }}/Dockerfile" >> "$GITHUB_OUTPUT"
+          fi
+      # Build only (no registry yet). The layer cache in GitHub's cache service
+      # makes unchanged layers free on the next run.
+      - name: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ steps.ctx.outputs.context }}
+          file: ${{ steps.ctx.outputs.file }}
+          platforms: linux/amd64
+          load: true
+          tags: robot-shop/${{ matrix.service }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,scope=${{ matrix.service }},mode=max
+      - name: restore Trivy vulnerability database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: trivy-db-${{ github.run_id }}
+          restore-keys: trivy-db-
+      # Policy: a CRITICAL vulnerability that has a fix fails the build. HIGH
+      # and below are reported (job summary + Security tab) without failing:
+      # new advisories appear daily, and a pipeline that turns red with no code
+      # change teaches people to ignore red pipelines. Builds apply OS security
+      # updates, so most HIGHs disappear on the next build anyway.
+      - name: scan (report)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "${{ runner.temp }}/trivy-cache:/root/.cache" -v "$PWD:/out" "$TRIVY_IMAGE" \
+            image --quiet --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL \
+            --format sarif --output /out/trivy.sarif robot-shop/${{ matrix.service }}:${{ github.sha }}
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "${{ runner.temp }}/trivy-cache:/root/.cache" "$TRIVY_IMAGE" \
+            image --quiet --skip-db-update --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL \
+            --format table robot-shop/${{ matrix.service }}:${{ github.sha }} | tee trivy.txt
+          {
+            echo "### ${{ matrix.service }}: fixable HIGH/CRITICAL vulnerabilities"
+            echo '```'
+            cat trivy.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: upload to the Security tab
+        if: always() && hashFiles('trivy.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-${{ matrix.service }}
+      - name: scan (gate on fixable CRITICAL)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "${{ runner.temp }}/trivy-cache:/root/.cache" "$TRIVY_IMAGE" \
+            image --quiet --skip-db-update --scanners vuln --ignore-unfixed --severity CRITICAL \
+            --exit-code 1 robot-shop/${{ matrix.service }}:${{ github.sha }}
+
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.chart == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      REPO: robotshop
+      TAG: ci
+    defaults:
+      run:
+        working-directory: robot-shop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: build the stack
+        run: docker compose build
+      # --wait returns once every service with a healthcheck is healthy.
+      - name: start the stack
+        run: docker compose up -d --wait --wait-timeout 300
+      - name: purchase end to end
+        run: ./tests/smoke.sh http://localhost:8080
+      - name: dispatch received the order
+        run: |
+          for i in $(seq 1 12); do
+            docker compose logs dispatch 2>&1 | grep -q 'order ' && { docker compose logs dispatch | grep 'order ' | tail -1; exit 0; }
+            sleep 5
+          done
+          echo "dispatch never logged an order" >&2
+          exit 1
+      - name: logs on failure
+        if: failure()
+        run: docker compose ps -a; docker compose logs --tail 80
+      - name: stop
+        if: always()
+        run: docker compose down -v
