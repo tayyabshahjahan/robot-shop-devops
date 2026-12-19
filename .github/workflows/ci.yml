@@ -53,6 +53,7 @@ jobs:
       app: ${{ steps.app.outputs.any }}
       chart: ${{ steps.other.outputs.chart }}
       terraform: ${{ steps.other.outputs.terraform }}
+      e2e: ${{ steps.other.outputs.e2e }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # One filter per image. The output `changes` is the JSON list of filters
@@ -91,6 +92,11 @@ jobs:
               - .github/workflows/ci.yml
               - robot-shop-infra/bootstrap/**
               - robot-shop-infra/infra/**
+            e2e:
+              - .github/workflows/ci.yml
+              - robot-shop/docker-compose.yaml
+              - robot-shop/tests/**
+              - robot-shop/mongo/**
 
   dockerfile:
     runs-on: ubuntu-latest
@@ -261,9 +267,9 @@ jobs:
 
   e2e:
     needs: changes
-    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.chart == 'true'
+    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       REPO: robotshop
       TAG: ci
@@ -274,9 +280,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: build the stack
         run: docker compose build
-      # --wait returns once every service with a healthcheck is healthy.
+      # --wait returns once every service with a healthcheck is healthy. The
+      # slowest is shipping: MySQL first loads ~950k cities (see the
+      # start_period in docker-compose.yaml).
       - name: start the stack
-        run: docker compose up -d --wait --wait-timeout 300
+        run: docker compose up -d --wait --wait-timeout 420
       - name: purchase end to end
         run: ./tests/smoke.sh http://localhost:8080
       - name: dispatch received the order

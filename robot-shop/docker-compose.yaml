@@ -95,6 +95,10 @@ services:
       interval: 10s
       timeout: 10s
       retries: 3
+      # MySQL loads ~950k cities on first start, and this service retries
+      # until it can connect: failures in this window do not count.
+      start_period: 300s
+      start_interval: 5s
     logging:
       <<: *logging
   ratings:
@@ -112,6 +116,10 @@ services:
       interval: 10s
       timeout: 10s
       retries: 3
+      # MySQL loads ~950k cities on first start, and this service retries
+      # until it can connect: failures in this window do not count.
+      start_period: 300s
+      start_interval: 5s
     logging:
       <<: *logging
   payment:
