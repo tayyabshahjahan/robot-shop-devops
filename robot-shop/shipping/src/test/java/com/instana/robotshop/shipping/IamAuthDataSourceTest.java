@@ -9,7 +9,8 @@ import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 
 /**
  * Token generation is local SigV4 signing, so it can be tested without AWS.
- * This also proves the AWS SDK runs on the Java 8 runtime the image uses.
+ * It goes through Hikari's credentials provider, which is what the pool
+ * actually calls per connection (HikariCP 7 ignores getPassword()).
  */
 class IamAuthDataSourceTest {
 
@@ -20,7 +21,10 @@ class IamAuthDataSourceTest {
                 StaticCredentialsProvider.create(AwsBasicCredentials.create("AKIATESTTEST", "secret")));
         ds.setUsername("shipping_svc");
 
-        String token = ds.getPassword();
+        com.zaxxer.hikari.util.Credentials creds = ds.getCredentialsProvider().getCredentials();
+        String token = creds.getPassword();
+
+        assertTrue("shipping_svc".equals(creds.getUsername()), creds.getUsername());
 
         assertTrue(token.startsWith("db.example.us-east-1.rds.amazonaws.com:3306/?"), token);
         assertTrue(token.contains("Action=connect"), token);

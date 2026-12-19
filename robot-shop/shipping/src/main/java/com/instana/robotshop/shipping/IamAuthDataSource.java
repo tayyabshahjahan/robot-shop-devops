@@ -1,6 +1,7 @@
 package com.instana.robotshop.shipping;
 
 import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.util.Credentials;
 
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
@@ -9,13 +10,14 @@ import software.amazon.awssdk.services.rds.RdsUtilities;
 import software.amazon.awssdk.services.rds.model.GenerateAuthenticationTokenRequest;
 
 /**
- * Hikari pool whose "password" is a fresh RDS IAM authentication token.
+ * Hikari pool that logs in with a fresh RDS IAM authentication token.
  *
- * Hikari asks the pool config for the password each time it opens a physical
- * connection, so overriding getPassword() means every new connection gets a
- * newly signed token. Tokens are valid for 15 minutes but are only checked at
- * connect time, so connections already in the pool keep working after their
- * token expires.
+ * HikariCP 7 asks its HikariCredentialsProvider for a username and password
+ * each time it opens a physical connection, so every new connection gets a
+ * newly signed token. (Older Hikari called getPassword() instead; 7.x no
+ * longer does, so overriding that alone silently sends no token.) Tokens are
+ * valid for 15 minutes but only checked at connect time, so pooled
+ * connections keep working after their token expires.
  *
  * Generating a token is a local SigV4 signature, not an API call. Credentials
  * come from the default chain, which picks up IRSA (AWS_ROLE_ARN plus
@@ -37,10 +39,10 @@ public class IamAuthDataSource extends HikariDataSource {
                 .region(Region.of(region))
                 .credentialsProvider(credentials)
                 .build();
+        setCredentialsProvider(() -> Credentials.of(getUsername(), token()));
     }
 
-    @Override
-    public String getPassword() {
+    String token() {
         return rdsUtilities.generateAuthenticationToken(GenerateAuthenticationTokenRequest.builder()
                 .hostname(host)
                 .port(port)
