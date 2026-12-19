@@ -17,7 +17,7 @@ image:
     user: 61fe92f21962
     cart: 61fe92f21962
     payment: 61fe92f21962
-    shipping: 61fe92f21962
+    shipping: f1e3269b83aa
     ratings: 61fe92f21962
     dispatch: 61fe92f21962
     # Post-deploy smoke test (robot-shop/tests); empty until CI first builds it.
