@@ -795,7 +795,7 @@ resource "aws_iam_policy" "ci" {
   for_each = local.ci_policies
 
   name        = "${var.project_name}-ci-${each.key}"
-  description = "GitHub Actions CI permissions for ${var.project_name} — ${each.key}"
+  description = "GitHub Actions CI permissions for ${var.project_name} - ${each.key}"
   policy      = each.value
 
   tags = {

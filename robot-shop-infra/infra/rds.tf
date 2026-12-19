@@ -32,7 +32,7 @@ resource "aws_db_subnet_group" "mysql" {
 
 resource "aws_security_group" "rds" {
   name        = "${local.name_prefix}-rds-mysql"
-  description = "MySQL access for ${var.project_name} — EKS worker nodes only"
+  description = "MySQL access for ${var.project_name} - EKS worker nodes only"
   vpc_id      = module.vpc.vpc_id
 
   tags = {

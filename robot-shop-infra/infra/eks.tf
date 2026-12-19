@@ -173,39 +173,6 @@ module "eks" {
         tolerations = local.node_taint_tolerations
       })
     }
-
-    ###########################################################################
-    # EBS CSI driver — required for any PersistentVolumeClaim
-    #
-    # EKS does not install a storage driver by default. Without this addon the
-    # Redis StatefulSet's PVCs sit Pending forever with "waiting for a volume to
-    # be created by the external provisioner", and nothing else fails loudly.
-    #
-    # Two components, two toleration settings:
-    #   controller  a Deployment — same problem as CoreDNS, so it gets the same
-    #               derived tolerations.
-    #   node        a DaemonSet that mounts volumes on each host. It must run on
-    #               EVERY node a stateful pod could land on, so it tolerates all
-    #               taints rather than a list that could drift.
-    #
-    # Credentials come from the IRSA role in iam-irsa.tf (AWS managed
-    # AmazonEBSCSIDriverPolicy), not from the node role — giving every pod on
-    # every node the ability to create and attach EBS volumes would be a much
-    # wider grant than one controller needs.
-    ###########################################################################
-    aws-ebs-csi-driver = {
-      most_recent              = true
-      service_account_role_arn = aws_iam_role.ebs_csi.arn
-
-      configuration_values = jsonencode({
-        controller = {
-          tolerations = local.node_taint_tolerations
-        }
-        node = {
-          tolerateAllTaints = true
-        }
-      })
-    }
   }
 
   #############################################################################
@@ -278,6 +245,61 @@ module "eks" {
       })
     }
   }
+
+  tags = local.common_tags
+}
+
+###############################################################################
+# EBS CSI driver - required for any PersistentVolumeClaim
+#
+# EKS does not install a storage driver by default. Without this addon the
+# Redis StatefulSet's PVCs sit Pending forever with "waiting for a volume to be
+# created by the external provisioner", and nothing else fails loudly.
+#
+# WHY OUTSIDE module.eks's `addons` map: Terraform evaluates that map as one
+# value, so every addon in it waits for every value it references. With this
+# addon's IRSA role ARN in the map, vpc-cni (which must exist before nodes can
+# become Ready) also waited on the IAM role - and when the role failed to
+# create, no addon was installed, nodes stayed NotReady and both node groups
+# failed. Kept separate, the networking addons depend on the cluster alone.
+# Installed after the node groups, which its DaemonSet needs anyway.
+#
+# Two components, two toleration settings:
+#   controller  a Deployment - same problem as CoreDNS, so it gets the same
+#               derived tolerations.
+#   node        a DaemonSet that mounts volumes on each host. It must run on
+#               EVERY node a stateful pod could land on, so it tolerates all
+#               taints rather than a list that could drift.
+#
+# Credentials come from the IRSA role in iam-irsa.tf (AWS managed
+# AmazonEBSCSIDriverPolicy), not from the node role - giving every pod on every
+# node the ability to create and attach EBS volumes would be a much wider grant
+# than one controller needs.
+###############################################################################
+
+data "aws_eks_addon_version" "ebs_csi" {
+  addon_name         = "aws-ebs-csi-driver"
+  kubernetes_version = module.eks.cluster_version
+  most_recent        = true
+}
+
+resource "aws_eks_addon" "ebs_csi" {
+  cluster_name             = module.eks.cluster_name
+  addon_name               = "aws-ebs-csi-driver"
+  addon_version            = data.aws_eks_addon_version.ebs_csi.version
+  service_account_role_arn = aws_iam_role.ebs_csi.arn
+
+  configuration_values = jsonencode({
+    controller = {
+      tolerations = local.node_taint_tolerations
+    }
+    node = {
+      tolerateAllTaints = true
+    }
+  })
+
+  # The controller is a Deployment: it needs schedulable nodes to go ACTIVE.
+  depends_on = [module.eks]
 
   tags = local.common_tags
 }

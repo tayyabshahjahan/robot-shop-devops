@@ -67,7 +67,7 @@ resource "random_password" "mq_admin" {
 
 resource "aws_security_group" "mq" {
   name        = "${local.name_prefix}-rabbitmq"
-  description = "RabbitMQ access for ${var.project_name} — EKS worker nodes only"
+  description = "RabbitMQ access for ${var.project_name} - EKS worker nodes only"
   vpc_id      = module.vpc.vpc_id
 
   tags = {

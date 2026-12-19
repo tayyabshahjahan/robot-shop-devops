@@ -27,12 +27,12 @@ output "vpc_cidr_block" {
 }
 
 output "private_subnet_ids" {
-  description = "Private subnet IDs — worker nodes, RDS, and the MQ broker live here."
+  description = "Private subnet IDs - worker nodes, RDS, and the MQ broker live here."
   value       = module.vpc.private_subnets
 }
 
 output "public_subnet_ids" {
-  description = "Public subnet IDs — NAT Gateway and any internet-facing load balancer."
+  description = "Public subnet IDs - NAT Gateway and any internet-facing load balancer."
   value       = module.vpc.public_subnets
 }
 
@@ -42,7 +42,7 @@ output "availability_zones" {
 }
 
 output "nat_gateway_public_ips" {
-  description = "Public IP(s) of the NAT Gateway. This is the source address all outbound traffic from private subnets appears from — needed for any third-party IP allowlist (a payment provider, MongoDB Atlas network access rules)."
+  description = "Public IP(s) of the NAT Gateway. This is the source address all outbound traffic from private subnets appears from - needed for any third-party IP allowlist (a payment provider, MongoDB Atlas network access rules)."
   value       = module.vpc.nat_public_ips
 }
 
@@ -71,7 +71,7 @@ output "eks_oidc_provider_arn" {
 }
 
 output "eks_oidc_provider_url" {
-  description = "Cluster OIDC issuer URL without the https:// scheme — the form used as the condition key prefix in an IRSA trust policy."
+  description = "Cluster OIDC issuer URL without the https:// scheme - the form used as the condition key prefix in an IRSA trust policy."
   value       = module.eks.oidc_provider
 }
 
@@ -81,7 +81,7 @@ output "eks_node_security_group_id" {
 }
 
 output "eks_cluster_security_group_id" {
-  description = "Security group of the EKS control plane. Distinct from the node security group — referencing this one for a data store ingress rule would not grant worker node access."
+  description = "Security group of the EKS control plane. Distinct from the node security group - referencing this one for a data store ingress rule would not grant worker node access."
   value       = module.eks.cluster_security_group_id
 }
 
@@ -130,7 +130,7 @@ output "rds_endpoint" {
 }
 
 output "rds_address" {
-  description = "RDS hostname without the port — the form most application connection strings and the IAM auth token generator expect."
+  description = "RDS hostname without the port - the form most application connection strings and the IAM auth token generator expect."
   value       = aws_db_instance.mysql.address
 }
 
@@ -189,7 +189,7 @@ output "mq_admin_username" {
 }
 
 output "mq_admin_password" {
-  description = "Initial RabbitMQ admin password. Retrieve with `terraform output -raw mq_admin_password`. Held in state — see the note in mq.tf."
+  description = "Initial RabbitMQ admin password. Retrieve with `terraform output -raw mq_admin_password`. Held in state - see the note in mq.tf."
   value       = local.mq_admin_password
   sensitive   = true
 }
@@ -229,7 +229,7 @@ output "irsa_service_account_bindings" {
 }
 
 output "rds_iam_db_usernames" {
-  description = "Map of service to the in-database username its IRSA role may connect as. These MySQL users still have to be created inside the database with AWSAuthenticationPlugin — see README.md."
+  description = "Map of service to the in-database username its IRSA role may connect as. These MySQL users still have to be created inside the database with AWSAuthenticationPlugin - see README.md."
   value       = var.rds_iam_db_users
 }
 
@@ -257,7 +257,7 @@ output "mq_secret_names" {
 # -----------------------------------------------------------------------------
 
 output "ci_role_arn" {
-  description = "ARN of the GitHub Actions CI role. Set this as role-to-assume in aws-actions/configure-aws-credentials. Provisioned but UNUSED — the initial apply runs locally under an IAM admin user. Null when enable_github_oidc is false."
+  description = "ARN of the GitHub Actions CI role. Set this as role-to-assume in aws-actions/configure-aws-credentials. Provisioned but UNUSED - the initial apply runs locally under an IAM admin user. Null when enable_github_oidc is false."
   value       = one(aws_iam_role.github_ci[*].arn)
 }
 
@@ -272,12 +272,12 @@ output "github_oidc_provider_arn" {
 }
 
 output "ci_trusted_subject" {
-  description = "The exact OIDC subject claim the CI role trusts. A workflow run whose claim differs — a pull request, a tag, another branch — is refused by design."
+  description = "The exact OIDC subject claim the CI role trusts. A workflow run whose claim differs - a pull request, a tag, another branch - is refused by design."
   value       = var.enable_github_oidc ? "repo:${var.github_repository}:ref:refs/heads/${var.github_branch}" : null
 }
 
 output "ci_workflow_snippet" {
-  description = "Minimal GitHub Actions job configuration for assuming the CI role. The id-token: write permission is mandatory — without it no OIDC token is issued and the assume-role step fails with a confusing credentials error."
+  description = "Minimal GitHub Actions job configuration for assuming the CI role. The id-token: write permission is mandatory - without it no OIDC token is issued and the assume-role step fails with a confusing credentials error."
   value       = var.enable_github_oidc ? local.ci_workflow_snippet : null
 }
 
@@ -288,7 +288,7 @@ output "ci_workflow_snippet" {
 locals {
   ci_workflow_snippet = <<-EOT
     permissions:
-      id-token: write   # REQUIRED — mints the OIDC token
+      id-token: write   # REQUIRED - mints the OIDC token
       contents: read
 
     steps:

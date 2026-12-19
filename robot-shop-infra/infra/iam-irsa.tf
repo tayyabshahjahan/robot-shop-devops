@@ -121,7 +121,7 @@ resource "aws_iam_role" "rds_irsa" {
   for_each = local.rds_irsa_services
 
   name        = "${local.name_prefix}-${each.key}-irsa"
-  description = "IRSA role for the ${each.key} service — IAM database authentication to MySQL as ${each.value.db_username}"
+  description = "IRSA role for the ${each.key} service - IAM database authentication to MySQL as ${each.value.db_username}"
 
   assume_role_policy = data.aws_iam_policy_document.rds_irsa_assume_role[each.key].json
 
@@ -209,7 +209,7 @@ data "aws_iam_policy_document" "external_secrets_read" {
 
 resource "aws_iam_role" "external_secrets" {
   name        = "${local.name_prefix}-external-secrets-irsa"
-  description = "IRSA role for External Secrets Operator — read-only on this project's application secrets"
+  description = "IRSA role for External Secrets Operator - read-only on this project's application secrets"
 
   assume_role_policy = data.aws_iam_policy_document.external_secrets_assume_role.json
 
@@ -266,7 +266,7 @@ data "aws_iam_policy_document" "ebs_csi_assume_role" {
 
 resource "aws_iam_role" "ebs_csi" {
   name        = "${local.name_prefix}-ebs-csi-irsa"
-  description = "IRSA role for the EBS CSI controller — provisions and attaches EBS volumes for PVCs"
+  description = "IRSA role for the EBS CSI controller - provisions and attaches EBS volumes for PVCs"
 
   assume_role_policy = data.aws_iam_policy_document.ebs_csi_assume_role.json
 

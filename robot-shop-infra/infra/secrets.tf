@@ -46,7 +46,7 @@ resource "aws_secretsmanager_secret" "mq_credentials" {
   # Slash-prefixed naming groups these under a common path in the console and
   # makes the IRSA policy's ARN patterns in iam-irsa.tf read clearly.
   name        = "${var.project_name}/${each.value}"
-  description = "RabbitMQ credentials for ${replace(replace(each.value, "mq-", ""), "-credentials", "")} — populated out of band after the broker users are created"
+  description = "RabbitMQ credentials for ${replace(replace(each.value, "mq-", ""), "-credentials", "")} - populated out of band after the broker users are created"
 
   # See the variable description: 0 allows a destroy/apply cycle to reuse the
   # same name immediately, instead of failing because the previous secret is
@@ -63,7 +63,7 @@ resource "aws_secretsmanager_secret" "app" {
   for_each = toset(local.app_secret_names)
 
   name                    = "${var.project_name}/${each.value}"
-  description             = "Robot Shop ${each.value} — populated out of band (scripts/setup-secrets.sh)"
+  description             = "Robot Shop ${each.value} - populated out of band (scripts/setup-secrets.sh)"
   recovery_window_in_days = var.secrets_recovery_window_days
 
   tags = {

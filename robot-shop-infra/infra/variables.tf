@@ -104,7 +104,7 @@ variable "kubernetes_version" {
 
 variable "eks_public_access_cidrs" {
   description = <<-EOT
-    CIDR blocks permitted to reach the EKS public API endpoint. REQUIRED — there
+    CIDR blocks permitted to reach the EKS public API endpoint. REQUIRED - there
     is deliberately no default, because the only safe default would be your own
     address and Terraform cannot know it.
 
@@ -129,14 +129,14 @@ variable "eks_public_access_cidrs" {
 
   validation {
     condition     = !contains(var.eks_public_access_cidrs, "0.0.0.0/0")
-    error_message = "eks_public_access_cidrs must not be 0.0.0.0/0 — that exposes the Kubernetes API server to the entire internet. Use your own IP as a /32. If you genuinely need open access, remove this validation rule deliberately rather than working around it."
+    error_message = "eks_public_access_cidrs must not be 0.0.0.0/0 - that exposes the Kubernetes API server to the entire internet. Use your own IP as a /32. If you genuinely need open access, remove this validation rule deliberately rather than working around it."
   }
 }
 
 variable "node_groups" {
   description = <<-EOT
     Managed node group definitions. Both groups are tainted so that workload
-    placement is explicit — see the CoreDNS toleration note in eks.tf, which is
+    placement is explicit - see the CoreDNS toleration note in eks.tf, which is
     what keeps cluster DNS schedulable given that every node carries a taint.
   EOT
 
@@ -240,7 +240,7 @@ variable "external_secrets_service_account" {
 # -----------------------------------------------------------------------------
 
 variable "ecr_repositories" {
-  description = "Container image repositories to create — one per Robot Shop service."
+  description = "Container image repositories to create - one per Robot Shop service."
   type        = list(string)
   default = [
     "web",
@@ -264,7 +264,7 @@ variable "ecr_repositories" {
 }
 
 variable "ecr_image_tag_mutability" {
-  description = "MUTABLE allows overwriting an existing tag (e.g. pushing :latest repeatedly). IMMUTABLE is the stronger supply-chain posture — a deployed digest can never change under a tag — but requires the pipeline to push a unique tag per build (commit SHA). Left MUTABLE so an early pipeline is not blocked by tag collisions."
+  description = "MUTABLE allows overwriting an existing tag (e.g. pushing :latest repeatedly). IMMUTABLE is the stronger supply-chain posture - a deployed digest can never change under a tag - but requires the pipeline to push a unique tag per build (commit SHA). Left MUTABLE so an early pipeline is not blocked by tag collisions."
   type        = string
   default     = "MUTABLE"
 
@@ -330,15 +330,15 @@ variable "rds_allocated_storage" {
 }
 
 variable "rds_multi_az" {
-  description = "Multi-AZ deployment. Left false as a documented cost trade-off — see the comment block in rds.tf."
+  description = "Multi-AZ deployment. Left false as a documented cost trade-off - see the comment block in rds.tf."
   type        = bool
   default     = false
 }
 
 variable "rds_backup_retention_period" {
-  description = "Days of automated backup retention. Also the window for point-in-time recovery."
+  description = "Days of automated backup retention. Also the window for point-in-time recovery. 1 because this account is on the AWS Free plan, which rejects longer retention (FreeTierRestrictionError on CreateDBInstance); raise it to 7+ once the account is on a paid plan."
   type        = number
-  default     = 7
+  default     = 1
 
   validation {
     condition     = var.rds_backup_retention_period >= 1 && var.rds_backup_retention_period <= 35
@@ -359,12 +359,12 @@ variable "rds_master_username" {
 
   validation {
     condition     = !contains(["admin", "rdsadmin", "root"], lower(var.rds_master_username))
-    error_message = "rds_master_username must not be admin, rdsadmin, or root — these are reserved or restricted by RDS."
+    error_message = "rds_master_username must not be admin, rdsadmin, or root - these are reserved or restricted by RDS."
   }
 }
 
 variable "rds_iam_db_users" {
-  description = "Map of service name to the in-database username each IRSA role may connect as via IAM authentication. These MySQL users must be created inside the database with `IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS'` — see README.md. The names here only build the rds-db:connect resource ARNs."
+  description = "Map of service name to the in-database username each IRSA role may connect as via IAM authentication. These MySQL users must be created inside the database with `IDENTIFIED WITH AWSAuthenticationPlugin AS 'RDS'` - see README.md. The names here only build the rds-db:connect resource ARNs."
   type        = map(string)
   default = {
     shipping = "shipping_svc"
@@ -395,13 +395,13 @@ variable "mq_engine_version" {
 }
 
 variable "mq_host_instance_type" {
-  description = "Broker instance type. mq.t3.micro is the smallest available and adequate for this traffic profile."
+  description = "Broker instance type. mq.m7g.medium is the smallest Amazon MQ offers for RabbitMQ (mq.t3.micro is no longer accepted for the RabbitMQ engine - CreateBroker returns BadRequestException). Check options with `aws mq describe-broker-instance-options --engine-type RABBITMQ`."
   type        = string
-  default     = "mq.t3.micro"
+  default     = "mq.m7g.medium"
 }
 
 variable "mq_deployment_mode" {
-  description = "SINGLE_INSTANCE or CLUSTER_MULTI_AZ. Single-instance is a documented cost trade-off — see the comment block in mq.tf. Note that AWS permits exactly one subnet for SINGLE_INSTANCE and requires multiple for CLUSTER_MULTI_AZ; mq.tf selects the subnet list accordingly, so switching this variable is sufficient to move to HA."
+  description = "SINGLE_INSTANCE or CLUSTER_MULTI_AZ. Single-instance is a documented cost trade-off - see the comment block in mq.tf. Note that AWS permits exactly one subnet for SINGLE_INSTANCE and requires multiple for CLUSTER_MULTI_AZ; mq.tf selects the subnet list accordingly, so switching this variable is sufficient to move to HA."
   type        = string
   default     = "SINGLE_INSTANCE"
 
@@ -423,7 +423,7 @@ variable "mq_admin_username" {
 }
 
 variable "mq_admin_password" {
-  description = "Initial RabbitMQ admin password. Leave null to have Terraform generate one (retrieve it afterwards with `terraform output -raw mq_admin_password`). Either way the value ends up in state — see the note in mq.tf."
+  description = "Initial RabbitMQ admin password. Leave null to have Terraform generate one (retrieve it afterwards with `terraform output -raw mq_admin_password`). Either way the value ends up in state - see the note in mq.tf."
   type        = string
   default     = null
   sensitive   = true
@@ -482,7 +482,7 @@ variable "create_github_oidc_provider" {
     An AWS account may hold only one identity provider per issuer URL. If
     another project in this account already created
     token.actions.githubusercontent.com, creation fails with
-    EntityAlreadyExists — set this to false and the existing provider is
+    EntityAlreadyExists - set this to false and the existing provider is
     referenced instead.
   EOT
   type        = bool
@@ -490,7 +490,7 @@ variable "create_github_oidc_provider" {
 }
 
 variable "github_repository" {
-  description = "GitHub repository allowed to assume the CI role, in \"owner/repo\" form. Required when enable_github_oidc is true. This is the primary security control on the CI role — a wildcard here would let any repository in the world assume it."
+  description = "GitHub repository allowed to assume the CI role, in \"owner/repo\" form. Required when enable_github_oidc is true. This is the primary security control on the CI role - a wildcard here would let any repository in the world assume it."
   type        = string
   default     = ""
 
@@ -506,7 +506,7 @@ variable "github_repository" {
 }
 
 variable "github_branch" {
-  description = "Git branch whose workflow runs may assume the CI role. The trust policy matches ref:refs/heads/<branch> exactly, so a run triggered from any other branch — or from a pull request — is refused."
+  description = "Git branch whose workflow runs may assume the CI role. The trust policy matches ref:refs/heads/<branch> exactly, so a run triggered from any other branch - or from a pull request - is refused."
   type        = string
   default     = "main"
 }
@@ -530,7 +530,7 @@ variable "ci_role_permissions_boundary_arn" {
 # -----------------------------------------------------------------------------
 
 variable "state_bucket_name" {
-  description = "Exact name of the remote state bucket from the bootstrap project, used to scope the CI role's S3 permissions. Leave empty to fall back to the name pattern \"<project_name>-tfstate-*\", which is what the bootstrap project generates — that works without pasting anything, at the cost of matching any bucket with that prefix."
+  description = "Exact name of the remote state bucket from the bootstrap project, used to scope the CI role's S3 permissions. Leave empty to fall back to the name pattern \"<project_name>-tfstate-*\", which is what the bootstrap project generates - that works without pasting anything, at the cost of matching any bucket with that prefix."
   type        = string
   default     = ""
 }

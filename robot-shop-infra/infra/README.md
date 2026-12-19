@@ -404,6 +404,6 @@ Defaults are set for frictionless teardown: `rds_skip_final_snapshot = true`,
 
 Dominated by 4 nodes (2 on-demand + 2 spot `c7i-flex.large`/`m6i.large`), the
 EKS control plane (~$73), one NAT Gateway (~$32), `db.t4g.micro`, and
-`mq.t3.micro`. The single-NAT, single-AZ-RDS, and single-instance-MQ decisions
+`mq.m7g.medium` (the smallest RabbitMQ broker Amazon MQ still offers). The single-NAT, single-AZ-RDS, and single-instance-MQ decisions
 are the three largest savings. `min_size` is 2 per group, so scaling down to zero
 requires editing `var.node_groups`.
