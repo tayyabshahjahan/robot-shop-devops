@@ -9,13 +9,19 @@ metadata:
   name: web
   labels:
     {{- include "robot-shop.labels" (dict "name" "web" "root" $) | nindent 4 }}
-  {{- if $tls }}
   annotations:
+  {{- if $tls }}
     cert-manager.io/cluster-issuer: {{ .Values.ingress.tls.clusterIssuer }}
     # F5's controller rejects a second Ingress for the same host, which is what
     # cert-manager's HTTP-01 solver would create; edit this one instead.
     acme.cert-manager.io/http01-edit-in-place: "true"
     nginx.org/redirect-to-https: "true"
+  {{- else }}
+    # Without a host, F5's controller merges this Ingress into its default
+    # server, which also listens on 443 - and its ssl-redirect default then
+    # sends every plain-HTTP request to an https:// URL that has no
+    # certificate. Off until TLS is enabled.
+    nginx.org/ssl-redirect: "false"
   {{- end }}
 spec:
   ingressClassName: {{ .Values.ingress.className }}
