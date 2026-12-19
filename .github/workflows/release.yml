@@ -1,0 +1,237 @@
+# Release: on every push to main that touches the app, build the changed
+# images, gate them, push them to ECR, and commit their new tags to Git.
+# Argo CD (in the cluster) sees the commit and deploys it.
+#
+#   changes   which images changed since the previous main commit
+#   build     per image: build, Trivy gate, push to ECR (skipped if the tag exists)
+#   promote   write the new tags into deploy/environments/dev/values.yaml, commit
+#
+# GitHub never talks to the cluster: it holds only a role that can push to
+# this project's ECR repositories (robot-shop-infra/shared), obtained per run
+# through OIDC - no stored AWS keys. Rolling back is `git revert` of a promote
+# commit; Argo CD redeploys the previous tags.
+
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - robot-shop/**
+      - .github/workflows/release.yml
+  workflow_dispatch:
+    inputs:
+      services:
+        description: 'Space-separated images to rebuild regardless of changes (e.g. "cart web"), or "all"'
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# Releases queue up rather than cancel: a cancelled run could push images and
+# never record them.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
+  ENV_VALUES: robot-shop/deploy/environments/dev/values.yaml
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.pick.outputs.services }}
+      tag: ${{ steps.pick.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            release: &release
+              - .github/workflows/release.yml
+            web:       [*release, 'robot-shop/web/**']
+            catalogue: [*release, 'robot-shop/catalogue/**']
+            user:      [*release, 'robot-shop/user/**']
+            cart:      [*release, 'robot-shop/cart/**']
+            payment:   [*release, 'robot-shop/payment/**']
+            shipping:  [*release, 'robot-shop/shipping/**']
+            ratings:   [*release, 'robot-shop/ratings/**']
+            dispatch:  [*release, 'robot-shop/dispatch/**']
+            db-seed:   [*release, 'robot-shop/mysql/**']
+            smoke:     [*release, 'robot-shop/tests/**']
+      - id: pick
+        env:
+          CHANGED: ${{ steps.filter.outputs.changes }}
+          REQUESTED: ${{ inputs.services }}
+        run: |
+          all='["web","catalogue","user","cart","payment","shipping","ratings","dispatch","db-seed","smoke"]'
+          if [ "$REQUESTED" = all ]; then
+            services="$all"
+          elif [ -n "$REQUESTED" ]; then
+            services=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1].split()))' "$REQUESTED")
+          else
+            services=$(python3 -c 'import json,sys; print(json.dumps([s for s in json.loads(sys.argv[1]) if s != "release"]))' "$CHANGED")
+          fi
+          echo "services=$services" >> "$GITHUB_OUTPUT"
+          # The tag is the commit the images are built from.
+          echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          echo "building $services as ${GITHUB_SHA::12}"
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.services != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # OIDC token for the ECR push role
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+    env:
+      TAG: ${{ needs.changes.outputs.tag }}
+      SERVICE: ${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_PUSH_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+      - name: image name
+        id: img
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          echo "ref=$REGISTRY/robot-shop/$SERVICE:$TAG" >> "$GITHUB_OUTPUT"
+          case "$SERVICE" in
+            db-seed) echo "context=robot-shop/mysql" >> "$GITHUB_OUTPUT"
+                     echo "file=robot-shop/mysql/seed/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+            smoke)   echo "context=robot-shop/tests" >> "$GITHUB_OUTPUT"
+                     echo "file=robot-shop/tests/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+            *)       echo "context=robot-shop/$SERVICE" >> "$GITHUB_OUTPUT"
+                     echo "file=robot-shop/$SERVICE/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+          esac
+      # Tags are immutable in ECR: a re-run of the same commit reuses the image.
+      - name: already pushed?
+        id: exists
+        run: |
+          if aws ecr describe-images --repository-name "robot-shop/$SERVICE" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"; echo "robot-shop/$SERVICE:$TAG exists, skipping build"
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.exists.outputs.yes != 'true'
+      - name: build
+        if: steps.exists.outputs.yes != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ steps.img.outputs.context }}
+          file: ${{ steps.img.outputs.file }}
+          platforms: linux/amd64
+          load: true
+          tags: ${{ steps.img.outputs.ref }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,scope=${{ matrix.service }},mode=max
+      # Same gate as pull requests: nothing with a fixable CRITICAL reaches ECR.
+      - name: Trivy gate (fixable CRITICAL)
+        if: steps.exists.outputs.yes != 'true'
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
+            image --quiet --scanners vuln --ignore-unfixed --severity CRITICAL --exit-code 1 \
+            "${{ steps.img.outputs.ref }}"
+      - name: push
+        if: steps.exists.outputs.yes != 'true'
+        run: docker push "${{ steps.img.outputs.ref }}"
+      - name: record
+        run: |
+          mkdir -p built && echo "$TAG" > "built/$SERVICE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: built-${{ matrix.service }}
+          path: built/
+          retention-days: 1
+
+  promote:
+    needs: [changes, build]
+    # Record whatever was pushed, even if another image in the matrix failed:
+    # a pushed-but-unrecorded image is invisible to Argo CD.
+    if: always() && needs.changes.outputs.services != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # commit the new tags
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: built-*
+          path: built
+          merge-multiple: true
+      - name: update image tags
+        id: update
+        run: |
+          [ -d built ] && [ -n "$(ls -A built)" ] || { echo "nothing was built"; exit 0; }
+          python3 - "$ENV_VALUES" built <<'PY'
+          import os, re, sys
+          path, built = sys.argv[1], sys.argv[2]
+          text = open(path).read()
+          # Only inside image.tags: other maps (aws.irsaRoleArns) reuse the
+          # same service names at the same indentation.
+          m = re.search(r'(?m)^image:\n(?:.*\n)*?  tags:\n((?:    .*\n|[ \t]*#.*\n)*)', text)
+          if not m:
+              sys.exit(f"no image.tags block in {path}")
+          block = m.group(1)
+          changed = []
+          for svc in sorted(os.listdir(built)):
+              tag = open(os.path.join(built, svc)).read().strip()
+              # Edit the one line in place so comments and layout survive.
+              nb, n = re.subn(rf'(?m)^(    {re.escape(svc)}:)[ \t]*.*$', rf'\g<1> {tag}', block, count=1)
+              if n != 1:
+                  sys.exit(f"no image.tags.{svc} line in {path}")
+              if nb != block:
+                  changed.append(f"{svc}={tag}")
+              block = nb
+          text = text[:m.start(1)] + block + text[m.end(1):]
+          # The post-deploy smoke test needs its image; turn it on once it exists.
+          if os.path.exists(os.path.join(built, "smoke")):
+              text = re.sub(r'(?m)^(smokeTest:\n(?:[ \t]*#.*\n)*  enabled:) false$', r'\1 true', text)
+          open(path, "w").write(text)
+          print(" ".join(changed))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"summary={' '.join(changed)}\n")
+          PY
+      - name: commit
+        if: steps.update.outputs.summary != ''
+        env:
+          SUMMARY: ${{ steps.update.outputs.summary }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$ENV_VALUES"
+          git commit -m "deploy(dev): $SUMMARY" -m "Built from ${GITHUB_SHA} by ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          # main may have moved while images built: rebase the one-line change.
+          for i in 1 2 3; do
+            git push origin HEAD:main && exit 0
+            git pull --rebase origin main
+          done
+          exit 1
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### Release ${{ needs.changes.outputs.tag }}"
+            echo "Images: \`${{ needs.changes.outputs.services }}\`"
+            echo "Recorded: ${{ steps.update.outputs.summary || 'nothing' }}"
+            echo
+            echo "Argo CD deploys the new tags within ~3 minutes (or on a manual refresh)."
+          } >> "$GITHUB_STEP_SUMMARY"

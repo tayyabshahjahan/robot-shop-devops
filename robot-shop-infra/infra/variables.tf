@@ -239,69 +239,6 @@ variable "external_secrets_service_account" {
 # ECR
 # -----------------------------------------------------------------------------
 
-variable "ecr_repositories" {
-  description = "Container image repositories to create - one per Robot Shop service."
-  type        = list(string)
-  default = [
-    "web",
-    "catalogue",
-    "user",
-    "cart",
-    "payment",
-    "shipping",
-    "ratings",
-    "dispatch",
-    # Not a service: a one-shot image holding the MySQL schema/seed data and
-    # the IAM database users, run as a Kubernetes Job against RDS. The cities
-    # dump is 16 MB, well over the 1 MiB ConfigMap limit, hence an image.
-    "db-seed",
-  ]
-
-  validation {
-    condition     = length(var.ecr_repositories) > 0
-    error_message = "ecr_repositories must not be empty."
-  }
-}
-
-variable "ecr_image_tag_mutability" {
-  description = "MUTABLE allows overwriting an existing tag (e.g. pushing :latest repeatedly). IMMUTABLE is the stronger supply-chain posture - a deployed digest can never change under a tag - but requires the pipeline to push a unique tag per build (commit SHA). Left MUTABLE so an early pipeline is not blocked by tag collisions."
-  type        = string
-  default     = "MUTABLE"
-
-  validation {
-    condition     = contains(["MUTABLE", "IMMUTABLE"], var.ecr_image_tag_mutability)
-    error_message = "ecr_image_tag_mutability must be MUTABLE or IMMUTABLE."
-  }
-}
-
-variable "ecr_untagged_expire_days" {
-  description = "Days after push before an untagged image is expired. Untagged images are almost always superseded build layers."
-  type        = number
-  default     = 14
-
-  validation {
-    condition     = var.ecr_untagged_expire_days >= 1
-    error_message = "ecr_untagged_expire_days must be at least 1."
-  }
-}
-
-variable "ecr_max_tagged_images" {
-  description = "Number of tagged images to retain per repository. Older tagged images beyond this count are expired, bounding storage cost while preserving a rollback window."
-  type        = number
-  default     = 10
-
-  validation {
-    condition     = var.ecr_max_tagged_images >= 1
-    error_message = "ecr_max_tagged_images must be at least 1."
-  }
-}
-
-variable "ecr_force_delete" {
-  description = "Allow `terraform destroy` to delete repositories that still contain images. Convenient for a project that will be torn down; set false for anything long-lived."
-  type        = bool
-  default     = true
-}
-
 # -----------------------------------------------------------------------------
 # RDS (MySQL)
 # -----------------------------------------------------------------------------
@@ -470,21 +407,6 @@ variable "secrets_recovery_window_days" {
 
 variable "enable_github_oidc" {
   description = "Create the GitHub OIDC provider and CI role. These are provisioned ahead of time for future CI-driven applies; nothing assumes them today."
-  type        = bool
-  default     = true
-}
-
-variable "create_github_oidc_provider" {
-  description = <<-EOT
-    Whether to CREATE the IAM OIDC identity provider for GitHub, versus looking
-    up one that already exists.
-
-    An AWS account may hold only one identity provider per issuer URL. If
-    another project in this account already created
-    token.actions.githubusercontent.com, creation fails with
-    EntityAlreadyExists - set this to false and the existing provider is
-    referenced instead.
-  EOT
   type        = bool
   default     = true
 }

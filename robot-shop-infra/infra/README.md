@@ -328,12 +328,12 @@ all outbound traffic appears from.
 | [data.tf](data.tf) | Account/region/AZ lookups |
 | [vpc.tf](vpc.tf) | VPC module — subnets, IGW, NAT, route tables |
 | [eks.tf](eks.tf) | Cluster, addons, node groups, CoreDNS toleration derivation |
-| [ecr.tf](ecr.tf) | 8 repositories + lifecycle policies |
+| [ecr.tf](ecr.tf) | Hands the ECR repositories over to `../shared` (`removed` blocks) |
 | [rds.tf](rds.tf) | MySQL instance, subnet group, security group |
 | [mq.tf](mq.tf) | RabbitMQ broker, security group, admin password |
-| [secrets.tf](secrets.tf) | 3 empty placeholder secrets |
+| [secrets.tf](secrets.tf) | 3 empty placeholder secrets, plus `robot-shop/endpoints` (RDS and MQ hostnames, written by Terraform) |
 | [iam-irsa.tf](iam-irsa.tf) | IRSA roles: shipping, ratings, external-secrets |
-| [iam-github-oidc.tf](iam-github-oidc.tf) | OIDC provider, CI role, 4 scoped policies |
+| [iam-github-oidc.tf](iam-github-oidc.tf) | Terraform CI role and 4 scoped policies; the OIDC provider itself lives in `../shared` |
 | [outputs.tf](outputs.tf) | Everything Phase 4 and the pipeline need |
 
 Tags applied everywhere via `default_tags`: `Project`, `Environment`,
@@ -362,7 +362,7 @@ Checked in the plan output, not just assumed:
 - RDS: MySQL 8.0.46, gp3, encrypted, IAM auth on, single-AZ, not public,
   RDS-managed master password
 - Both security group rules reference the EKS node security group (not a CIDR)
-- 8 ECR repos with scan-on-push and the 2-rule lifecycle policy
+- ECR repos: moved to `../shared` so they survive teardowns
 - 3 secrets, created empty
 - IRSA and CI trust policies rendered and inspected — `StringEquals` on both
   `:sub` and `:aud`, no wildcards
@@ -397,8 +397,9 @@ Order matters, in reverse of setup:
    its README).
 
 Defaults are set for frictionless teardown: `rds_skip_final_snapshot = true`,
-`rds_deletion_protection = false`, `ecr_force_delete = true`,
-`secrets_recovery_window_days = 0`. Reverse all four for anything long-lived.
+`rds_deletion_protection = false`, `secrets_recovery_window_days = 0`. Reverse
+all three for anything long-lived. ECR is not destroyed with this stack; it
+lives in `../shared`.
 
 ### Rough monthly cost
 

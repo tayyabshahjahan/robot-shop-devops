@@ -1,0 +1,73 @@
+# The Robot Shop deployment, as Argo CD sees it.
+#
+# AppProject: what this application may do, enforced by Argo CD regardless of
+# what the chart contains - source only this repository, deploy only into the
+# robot-shop namespace, and no cluster-wide objects at all. A malicious or
+# mistaken commit cannot create a ClusterRole or touch kube-system.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: robot-shop
+  namespace: argocd
+spec:
+  description: Robot Shop application workloads
+  sourceRepos:
+    - ${GIT_REPO_URL}
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: robot-shop
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - { group: "", kind: ConfigMap }
+    - { group: "", kind: Secret }
+    - { group: "", kind: Service }
+    - { group: "", kind: ServiceAccount }
+    - { group: apps, kind: Deployment }
+    - { group: apps, kind: StatefulSet }
+    - { group: batch, kind: Job }
+    - { group: networking.k8s.io, kind: Ingress }
+    - { group: networking.k8s.io, kind: NetworkPolicy }
+    - { group: policy, kind: PodDisruptionBudget }
+    - { group: external-secrets.io, kind: ExternalSecret }
+    - { group: generators.external-secrets.io, kind: Password }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: robot-shop
+  namespace: argocd
+  # Deleting the Application must not delete the shop (and its Redis volumes)
+  # as a side effect: no resources-finalizer.
+spec:
+  project: robot-shop
+  source:
+    repoURL: ${GIT_REPO_URL}
+    targetRevision: ${GIT_BRANCH}
+    path: robot-shop/deploy/helm/robot-shop
+    helm:
+      releaseName: robot-shop
+      valueFiles:
+        - values.yaml
+        - ../../environments/dev/values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: robot-shop
+  syncPolicy:
+    automated:
+      # Objects removed from Git are removed from the cluster...
+      prune: true
+      # ...and manual changes (kubectl edit) are reverted to what Git says.
+      selfHeal: true
+    syncOptions:
+      # The namespace is created by the setup scripts with Pod Security labels.
+      - CreateNamespace=false
+      - PruneLast=true
+    retry:
+      limit: 3
+      backoff: { duration: 30s, factor: 2, maxDuration: 5m }
+  # Fields Kubernetes or controllers fill in after apply - not drift.
+  ignoreDifferences:
+    - group: apps
+      kind: StatefulSet
+      jqPathExpressions:
+        - .spec.volumeClaimTemplates[]?.status

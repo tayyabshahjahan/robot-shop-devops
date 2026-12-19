@@ -1,0 +1,48 @@
+# Argo CD: pulls the desired state from Git and makes the cluster match it.
+# GitHub never talks to the cluster - CI only pushes images and commits tags.
+#
+# Small footprint for a single dev cluster: no SSO (dex), no notifications,
+# no ApplicationSets. The UI is reached with `kubectl port-forward`, never
+# exposed through the ingress.
+
+global:
+  # Every node is tainted (Terraform var.node_groups): Argo CD runs on the
+  # Spot pool - it is stateless and catches up after a reclaim.
+  nodeSelector:
+    workload-tier: general
+  tolerations:
+    - { key: capacity-type, operator: Equal, value: spot, effect: NoSchedule }
+
+dex:
+  enabled: false
+notifications:
+  enabled: false
+applicationSet:
+  replicas: 0
+
+configs:
+  params:
+    # Reconcile with Git every 3 minutes (default), plus immediately on a
+    # manual refresh. A webhook would make it instant but needs the server
+    # reachable from GitHub - deliberately not the case here.
+    timeout.reconciliation: 180s
+  cm:
+    # Admin login only for the port-forwarded UI; disable once SSO exists.
+    admin.enabled: "true"
+
+server:
+  service:
+    type: ClusterIP
+
+controller:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+repoServer:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+redis:
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 128Mi }

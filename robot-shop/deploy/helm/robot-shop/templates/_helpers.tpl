@@ -14,13 +14,16 @@ app.kubernetes.io/name: {{ .name }}
 app.kubernetes.io/part-of: robot-shop
 {{- end }}
 
-{{/* Image reference for a service. */}}
+{{/*
+Image reference for a service: image.tags.<name> if CI set one, else image.tag.
+*/}}
 {{- define "robot-shop.image" -}}
 {{- $img := .root.Values.image -}}
+{{- $tag := index ($img.tags | default dict) .name | default $img.tag -}}
 {{- printf "%s/%s/%s:%s"
       (required "image.registry is required (ECR registry URL)" $img.registry)
       $img.repositoryPrefix .name
-      (required "image.tag is required (e.g. the git commit SHA)" $img.tag) -}}
+      (required (printf "no image tag for %s: set image.tags.%s or image.tag" .name .name) $tag) -}}
 {{- end }}
 
 {{/*

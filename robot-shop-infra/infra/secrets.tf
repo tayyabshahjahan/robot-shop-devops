@@ -71,3 +71,35 @@ resource "aws_secretsmanager_secret" "app" {
     Populated = "out-of-band"
   }
 }
+
+###############################################################################
+# Data-store endpoints, published for the cluster
+#
+# Not secret, but environment-specific and - for the broker - different after
+# every rebuild (its hostname contains a generated broker ID). Publishing them
+# here and syncing them in with External Secrets keeps the GitOps values in
+# Git stable: Git says WHAT to run, AWS says WHERE the data stores are, and a
+# rebuilt environment needs no commit to find its new broker.
+#
+# Unlike the secrets above, Terraform writes the value: it is the only party
+# that knows it.
+###############################################################################
+
+resource "aws_secretsmanager_secret" "endpoints" {
+  name                    = "${var.project_name}/endpoints"
+  description             = "Robot Shop data-store endpoints (RDS, Amazon MQ) - written by Terraform"
+  recovery_window_in_days = var.secrets_recovery_window_days
+
+  tags = {
+    Name      = "${var.project_name}/endpoints"
+    Populated = "terraform"
+  }
+}
+
+resource "aws_secretsmanager_secret_version" "endpoints" {
+  secret_id = aws_secretsmanager_secret.endpoints.id
+  secret_string = jsonencode({
+    rds_host = aws_db_instance.mysql.address
+    mq_host  = try(regex("^https://([^/:]+)", aws_mq_broker.rabbitmq.instances[0].console_url)[0], "")
+  })
+}

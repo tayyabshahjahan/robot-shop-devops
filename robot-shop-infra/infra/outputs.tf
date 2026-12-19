@@ -105,13 +105,8 @@ output "configure_kubectl" {
 # ECR
 # -----------------------------------------------------------------------------
 
-output "ecr_repository_urls" {
-  description = "Map of service name to ECR repository URL. These are the image destinations for the CI/CD pipeline's build-and-push step."
-  value       = { for name, repo in aws_ecr_repository.services : name => repo.repository_url }
-}
-
 output "ecr_registry_url" {
-  description = "Account registry hostname, for `docker login` in the pipeline."
+  description = "Account registry hostname (repositories are managed in shared/)."
   value       = "${local.account_id}.dkr.ecr.${var.aws_region}.amazonaws.com"
 }
 

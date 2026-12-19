@@ -7,7 +7,7 @@
 #   dockerfile  hadolint on the Dockerfiles we build
 #   shell       shellcheck on the scripts we run
 #   helm        helm lint + render + kubeconform schema check
-#   terraform   fmt + validate for bootstrap/ and infra/
+#   terraform   fmt + validate for bootstrap/, shared/ and infra/
 #   secrets     gitleaks over the git history
 #   images      build each changed image, scan it with Trivy
 #   e2e         whole stack in docker compose + tests/smoke.sh (a real purchase)
@@ -75,6 +75,7 @@ jobs:
             ratings:   [*ci, 'robot-shop/ratings/**']
             dispatch:  [*ci, 'robot-shop/dispatch/**']
             db-seed:   [*ci, 'robot-shop/mysql/**']
+            smoke:     [*ci, 'robot-shop/tests/**']
       - id: app
         run: |
           # "ci" is a helper filter, not an image.
@@ -91,6 +92,7 @@ jobs:
             terraform:
               - .github/workflows/ci.yml
               - robot-shop-infra/bootstrap/**
+              - robot-shop-infra/shared/**
               - robot-shop-infra/infra/**
             e2e:
               - .github/workflows/ci.yml
@@ -105,7 +107,7 @@ jobs:
       - name: hadolint
         run: |
           status=0
-          for f in robot-shop/{web,catalogue,user,cart,payment,shipping,ratings,dispatch}/Dockerfile robot-shop/mysql/seed/Dockerfile; do
+          for f in robot-shop/{web,catalogue,user,cart,payment,shipping,ratings,dispatch,tests}/Dockerfile robot-shop/mysql/seed/Dockerfile; do
             echo "::group::$f"
             docker run --rm -i -v "$PWD/.hadolint.yaml:/.config/hadolint.yaml:ro" "$HADOLINT_IMAGE" \
               hadolint -c /.config/hadolint.yaml --format tty - < "$f" || status=1
@@ -162,7 +164,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dir: [robot-shop-infra/bootstrap, robot-shop-infra/infra]
+        dir: [robot-shop-infra/bootstrap, robot-shop-infra/shared, robot-shop-infra/infra]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
@@ -206,13 +208,14 @@ jobs:
       - name: build context
         id: ctx
         run: |
-          if [ "${{ matrix.service }}" = db-seed ]; then
-            echo "context=robot-shop/mysql" >> "$GITHUB_OUTPUT"
-            echo "file=robot-shop/mysql/seed/Dockerfile" >> "$GITHUB_OUTPUT"
-          else
-            echo "context=robot-shop/${{ matrix.service }}" >> "$GITHUB_OUTPUT"
-            echo "file=robot-shop/${{ matrix.service }}/Dockerfile" >> "$GITHUB_OUTPUT"
-          fi
+          case "${{ matrix.service }}" in
+            db-seed) echo "context=robot-shop/mysql" >> "$GITHUB_OUTPUT"
+                     echo "file=robot-shop/mysql/seed/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+            smoke)   echo "context=robot-shop/tests" >> "$GITHUB_OUTPUT"
+                     echo "file=robot-shop/tests/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+            *)       echo "context=robot-shop/${{ matrix.service }}" >> "$GITHUB_OUTPUT"
+                     echo "file=robot-shop/${{ matrix.service }}/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+          esac
       # Build only (no registry yet). The layer cache in GitHub's cache service
       # makes unchanged layers free on the next run.
       - name: build

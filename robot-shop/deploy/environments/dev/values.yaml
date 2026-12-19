@@ -1,0 +1,45 @@
+# The dev environment, as Argo CD deploys it (on top of the chart's values.yaml).
+#
+# Everything here is stable across a destroy/re-create of robot-shop-infra/infra:
+# the registry is the account's, the IAM role ARNs are derived from names, and
+# the data-store hostnames are NOT here - Terraform publishes them to Secrets
+# Manager (robot-shop/endpoints), because the broker's changes on every rebuild.
+#
+# image.tags is the deployment record: CI rewrites a service's tag when it
+# builds that service on main, and Argo CD rolls it out. To roll back, revert
+# that commit.
+
+image:
+  registry: 261732723773.dkr.ecr.us-east-1.amazonaws.com
+  tags:
+    web: 20e849eaa6ae
+    catalogue: 20e849eaa6ae
+    user: 20e849eaa6ae
+    cart: 20e849eaa6ae
+    payment: 20e849eaa6ae
+    shipping: 20e849eaa6ae
+    ratings: 20e849eaa6ae
+    dispatch: 20e849eaa6ae
+    # Post-deploy smoke test (robot-shop/tests); empty until CI first builds it.
+    smoke: ""
+
+aws:
+  region: us-east-1
+  vpcCidr: 10.0.0.0/16
+  irsaRoleArns:
+    shipping: arn:aws:iam::261732723773:role/robot-shop-dev-shipping-irsa
+    ratings: arn:aws:iam::261732723773:role/robot-shop-dev-ratings-irsa
+  rdsIamUsers:
+    shipping: shipping_svc
+    ratings: ratings_svc
+
+ingress:
+  # Set when the domain exists; TLS then switches on.
+  host: ""
+  tls:
+    enabled: false
+    clusterIssuer: letsencrypt-staging
+
+smokeTest:
+  # Switched on by CI once the first smoke image exists.
+  enabled: false

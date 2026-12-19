@@ -6,6 +6,7 @@
 #   external-secrets       Secrets Manager -> Kubernetes Secrets, via IRSA
 #   cert-manager           Let's Encrypt certificates (issuers only if ACME_EMAIL set)
 #   nginx-ingress (F5)     the single public entry point, behind an NLB
+#   argo-cd                GitOps: deploys robot-shop from Git (pull, not push)
 #
 # Idempotent: every step is `helm upgrade --install` or `kubectl apply`, so it
 # is safe to re-run after a failure or to roll out a version bump.
@@ -21,6 +22,11 @@ CERT_MANAGER_VERSION="v1.21.3"
 EXTERNAL_SECRETS_VERSION="2.15.0"
 METRICS_SERVER_VERSION="3.14.0"
 NGINX_INGRESS_VERSION="2.9.2"     # F5 NGINX Ingress Controller 5.8.2
+ARGO_CD_VERSION="10.20.12"        # Argo CD v3.6.6
+
+# What Argo CD deploys from. Public repository: no credentials needed.
+GIT_REPO_URL="${GIT_REPO_URL:-https://github.com/tayyabshahjahan/robot-shop-devops.git}"
+GIT_BRANCH="${GIT_BRANCH:-main}"
 
 here="$(cd "$(dirname "$0")" && pwd)"
 tf_dir="${TF_DIR:-$here/../infra}"
@@ -56,6 +62,7 @@ log "helm repositories"
 helm repo add jetstack https://charts.jetstack.io --force-update >/dev/null
 helm repo add external-secrets https://charts.external-secrets.io --force-update >/dev/null
 helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server --force-update >/dev/null
+helm repo add argo https://argoproj.github.io/argo-helm --force-update >/dev/null
 helm repo update >/dev/null
 
 log "StorageClass gp3 (default)"
@@ -104,6 +111,35 @@ done
 echo "public entry point: http://${lb:-<not ready yet: kubectl -n nginx-ingress get svc>}"
 echo "(NLB DNS can take a few minutes to resolve after creation)"
 
+log "argo-cd $ARGO_CD_VERSION"
+helm upgrade --install argocd argo/argo-cd \
+  --namespace argocd --create-namespace \
+  --version "$ARGO_CD_VERSION" \
+  -f "$here/values/argo-cd.yaml" \
+  --wait --timeout 10m
+
+log "robot-shop Application ($GIT_REPO_URL @ $GIT_BRANCH)"
+# The robot-shop namespace (with its Pod Security labels) must exist first:
+# the Application does not create it.
+# Same definition as ensure_namespace in scripts/lib.sh.
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: robot-shop
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+YAML
+export GIT_REPO_URL GIT_BRANCH
+envsubst '${GIT_REPO_URL} ${GIT_BRANCH}' < "$here/manifests/argocd-robot-shop.yaml" | kubectl apply -f -
+
 log "platform ready"
 kubectl get storageclass
 kubectl get clustersecretstore
+kubectl -n argocd get applications
+echo
+echo "Argo CD UI:  kubectl -n argocd port-forward svc/argocd-server 8443:443  ->  https://localhost:8443"
+echo "admin password:  kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"
