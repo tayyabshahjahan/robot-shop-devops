@@ -19,13 +19,21 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     INSTANA_SERVICE_NAME=payment
 
+# Apply Debian security fixes published since the base image was built.
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home app
 
 WORKDIR /app
 
 COPY requirements.txt ./
-RUN pip install --root-user-action=ignore -r requirements.txt
+# pip (and the setuptools/urllib3/msgpack copies it bundles) is only needed to
+# install; removing it leaves no package manager in the running container.
+RUN pip install --root-user-action=ignore -r requirements.txt \
+ && pip uninstall -y --root-user-action=ignore pip setuptools wheel
 
 COPY payment.py rabbitmq.py ./
 

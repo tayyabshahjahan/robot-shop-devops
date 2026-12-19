@@ -197,6 +197,7 @@ data "aws_iam_policy_document" "external_secrets_read" {
     resources = concat(
       [for name in local.mq_secret_names : aws_secretsmanager_secret.mq_credentials[name].arn],
       [for name in local.app_secret_names : aws_secretsmanager_secret.app[name].arn],
+      [aws_secretsmanager_secret.endpoints.arn],
     )
   }
 

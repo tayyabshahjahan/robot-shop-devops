@@ -10,6 +10,7 @@ FROM php:8.3-apache
 # Build-only headers are removed after the extensions compile; libzip is the
 # one runtime library the zip extension needs.
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends libzip-dev unzip \
  && docker-php-ext-install pdo_mysql opcache zip \
  && pecl install apcu \

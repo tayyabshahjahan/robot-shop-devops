@@ -29,61 +29,29 @@
 ###############################################################################
 
 # -----------------------------------------------------------------------------
-# OIDC identity provider
+# OIDC identity provider: owned by robot-shop-infra/shared/
+#
+# An account holds one provider per issuer URL, and it must outlive this stack
+# (shared/'s image-push role trusts it too). It is looked up here, and the
+# `removed` block lets infra/ forget the copy it used to create without
+# deleting it. Apply shared/ before infra/.
 # -----------------------------------------------------------------------------
 
-# GitHub's OIDC issuer certificate, fetched at plan time so no thumbprint is
-# hardcoded. AWS rotates these, and a stale hardcoded value is a slow-burning
-# failure that only shows up when the certificate changes.
-data "tls_certificate" "github_oidc" {
-  count = var.enable_github_oidc && var.create_github_oidc_provider ? 1 : 0
+removed {
+  from = aws_iam_openid_connect_provider.github
 
-  url = "https://token.actions.githubusercontent.com"
-}
-
-resource "aws_iam_openid_connect_provider" "github" {
-  count = var.enable_github_oidc && var.create_github_oidc_provider ? 1 : 0
-
-  url = "https://token.actions.githubusercontent.com"
-
-  # The audience GitHub requests when a workflow calls for a token with
-  # `aws-actions/configure-aws-credentials`. Pinned in the trust policy too.
-  client_id_list = ["sts.amazonaws.com"]
-
-  # Taken from the END of the chain — the root CA, which is what an IdP
-  # thumbprint is meant to identify (the chain is returned leaf-first).
-  #
-  # In practice AWS stopped validating thumbprints for well-known IdPs
-  # including GitHub, and relies on its own trust store instead. The API still
-  # requires the field, so it is computed rather than invented.
-  thumbprint_list = [
-    data.tls_certificate.github_oidc[0].certificates[length(data.tls_certificate.github_oidc[0].certificates) - 1].sha1_fingerprint
-  ]
-
-  tags = {
-    Name = "github-actions-oidc"
+  lifecycle {
+    destroy = false
   }
 }
 
-# An AWS account may hold only ONE identity provider per issuer URL. If another
-# project already created this one, creation fails with EntityAlreadyExists —
-# set create_github_oidc_provider = false and it is looked up instead.
-data "aws_iam_openid_connect_provider" "github_existing" {
-  count = var.enable_github_oidc && !var.create_github_oidc_provider ? 1 : 0
-
-  url = "https://token.actions.githubusercontent.com"
+data "aws_iam_openid_connect_provider" "github" {
+  count = var.enable_github_oidc ? 1 : 0
+  url   = "https://token.actions.githubusercontent.com"
 }
 
 locals {
-  github_oidc_provider_arn = (
-    var.enable_github_oidc
-    ? (
-      var.create_github_oidc_provider
-      ? one(aws_iam_openid_connect_provider.github[*].arn)
-      : one(data.aws_iam_openid_connect_provider.github_existing[*].arn)
-    )
-    : null
-  )
+  github_oidc_provider_arn = var.enable_github_oidc ? one(data.aws_iam_openid_connect_provider.github[*].arn) : null
 
   # State backend resources the CI role must be able to read and write. Falls
   # back to a name pattern when the exact bucket name has not been supplied, so

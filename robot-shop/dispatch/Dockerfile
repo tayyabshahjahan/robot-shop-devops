@@ -5,7 +5,10 @@
 # `go mod init && go get` at build time, which pulled whatever was newest and
 # broke once go-sensor started requiring a newer Go than the base image.
 #
-FROM golang:1.25-alpine AS build
+# Build with the current Go release: the binary embeds Go's standard library,
+# so its security fixes only arrive by rebuilding with a patched toolchain.
+# go.mod's `go` line is the minimum version, not the one used here.
+FROM golang:1.27-alpine AS build
 
 WORKDIR /src
 

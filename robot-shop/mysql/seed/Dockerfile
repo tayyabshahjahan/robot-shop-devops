@@ -9,6 +9,14 @@
 # server version on RDS, so auth plugins and TLS behave identically.
 FROM mysql:8.0
 
+# The job only runs the mysql client. Remove what it never uses and that brings
+# its own CVEs - gosu (the server entrypoint's privilege helper, built with an
+# old Go) and MySQL Shell (bundles a Python runtime) - then apply OS fixes.
+RUN microdnf remove -y mysql-shell \
+ && rm -f /usr/local/bin/gosu \
+ && microdnf update -y \
+ && microdnf clean all
+
 # RDS CA bundle, so the admin connection verifies the server certificate
 # (--ssl-mode=VERIFY_IDENTITY) instead of trusting whatever answers.
 ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem

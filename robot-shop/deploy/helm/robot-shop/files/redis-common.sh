@@ -9,7 +9,9 @@
 # Env: REDIS_PASSWORD, REPLICAS, MASTER_NAME, STATEFULSET, HEADLESS_DOMAIN
 #      (empty HEADLESS_DOMAIN = bare hostnames, used by the local compose test)
 
-ORDINAL="${HOSTNAME##*-}"
+# HOSTNAME is set by the container runtime (the pod name), not by POSIX sh.
+# shellcheck disable=SC3028
+: "${HOSTNAME:?HOSTNAME must be set}"
 export REDISCLI_AUTH="$REDIS_PASSWORD"   # read by valkey-cli; keeps it out of ps
 
 fqdn() {

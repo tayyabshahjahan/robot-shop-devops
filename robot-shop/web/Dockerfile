@@ -11,6 +11,10 @@
 #
 FROM nginx:1.30-alpine
 
+# Apply Alpine security fixes published since the base image was built. The
+# image tag stays pinned; this only pulls patch releases of the same packages.
+RUN apk upgrade --no-cache
+
 ENV CATALOGUE_HOST=catalogue \
     USER_HOST=user \
     CART_HOST=cart \

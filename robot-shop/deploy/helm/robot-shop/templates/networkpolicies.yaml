@@ -9,6 +9,7 @@ source, not from the design doc (which listed only web -> backends):
   shipping -> cart                    (+ RDS, + STS for IRSA)
   ratings  -> catalogue               (+ RDS, + STS for IRSA)
   dispatch -> (nothing in-cluster)    (+ RabbitMQ only; no inbound at all)
+  smoke-test -> web                   (post-deploy hook, templates/smoke-test.yaml)
 
 Ingress rules are derived from the same graph, so adding a call means editing
 one line here. Enforced by the VPC CNI network policy agent, switched on in
@@ -23,6 +24,7 @@ robot-shop-infra/infra/eks.tf (without it these objects would do nothing).
   "catalogue" (list)
   "user"     (list)
   "dispatch" (list)
+  "smoke-test" (list "web")
 }}
 {{- $vpc := .Values.aws.vpcCidr }}
 {{- $anywhere := "0.0.0.0/0" }}
