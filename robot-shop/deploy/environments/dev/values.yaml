@@ -12,16 +12,16 @@
 image:
   registry: 261732723773.dkr.ecr.us-east-1.amazonaws.com
   tags:
-    web: 20e849eaa6ae
-    catalogue: 20e849eaa6ae
-    user: 20e849eaa6ae
-    cart: 20e849eaa6ae
-    payment: 20e849eaa6ae
-    shipping: 20e849eaa6ae
-    ratings: 20e849eaa6ae
-    dispatch: 20e849eaa6ae
+    web: 61fe92f21962
+    catalogue: 61fe92f21962
+    user: 61fe92f21962
+    cart: 61fe92f21962
+    payment: 61fe92f21962
+    shipping: 61fe92f21962
+    ratings: 61fe92f21962
+    dispatch: 61fe92f21962
     # Post-deploy smoke test (robot-shop/tests); empty until CI first builds it.
-    smoke: ""
+    smoke: 61fe92f21962
 
 aws:
   region: us-east-1
@@ -42,4 +42,4 @@ ingress:
 
 smokeTest:
   # Switched on by CI once the first smoke image exists.
-  enabled: false
+  enabled: true
