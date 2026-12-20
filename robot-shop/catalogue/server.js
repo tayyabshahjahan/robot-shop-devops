@@ -30,6 +30,29 @@ var db;
 var collection;
 var mongoConnected = false;
 
+// Read-through cache for catalogue reads. Products change rarely, and a
+// flash sale must not turn every page view into a database query: the free
+// MongoDB Atlas tier is capped at 100 operations/second, which 200 shoppers
+// exceed several times over. Per pod, in memory, for CACHE_TTL_SECONDS
+// (default 30; 0 = off), so a stock or price change shows up within that.
+// The promise itself is cached, so concurrent misses share one query; failed
+// queries are dropped at once; the number of keys is bounded because sku,
+// category and search text come from the URL.
+const CACHE_TTL_MS = 1000 * Number(process.env.CACHE_TTL_SECONDS || 30);
+const CACHE_MAX_KEYS = 500;
+const cache = new Map();
+function cached(key, load) {
+    if (CACHE_TTL_MS <= 0) return load();
+    const now = Date.now();
+    const hit = cache.get(key);
+    if (hit && hit.expires > now) return hit.value;
+    if (cache.size >= CACHE_MAX_KEYS) cache.delete(cache.keys().next().value);
+    const value = load();
+    cache.set(key, { value, expires: now + CACHE_TTL_MS });
+    value.catch(() => cache.delete(key));
+    return value;
+}
+
 const app = express();
 
 app.use(expLogger);
@@ -76,7 +99,7 @@ app.get('/ready', (req, res) => {
 // all products
 app.get('/products', (req, res) => {
     if(mongoConnected) {
-        collection.find({}).toArray().then((products) => {
+        cached('products', () => collection.find({}).toArray()).then((products) => {
             res.json(products);
         }).catch((e) => {
             req.log.error('ERROR', e);
@@ -94,7 +117,7 @@ app.get('/product/:sku', (req, res) => {
         // optionally slow this down
         const delay = process.env.GO_SLOW || 0;
         setTimeout(() => {
-        collection.findOne({sku: req.params.sku}).then((product) => {
+        cached('sku:' + req.params.sku, () => collection.findOne({sku: req.params.sku})).then((product) => {
             req.log.info('product', product);
             if(product) {
                 res.json(product);
@@ -115,7 +138,7 @@ app.get('/product/:sku', (req, res) => {
 // products in a category
 app.get('/products/:cat', (req, res) => {
     if(mongoConnected) {
-        collection.find({ categories: req.params.cat }).sort({ name: 1 }).toArray().then((products) => {
+        cached('cat:' + req.params.cat, () => collection.find({ categories: req.params.cat }).sort({ name: 1 }).toArray()).then((products) => {
             if(products) {
                 res.json(products);
             } else {
@@ -134,7 +157,7 @@ app.get('/products/:cat', (req, res) => {
 // all categories
 app.get('/categories', (req, res) => {
     if(mongoConnected) {
-        collection.distinct('categories').then((categories) => {
+        cached('categories', () => collection.distinct('categories')).then((categories) => {
             res.json(categories);
         }).catch((e) => {
             req.log.error('ERROR', e);
@@ -149,7 +172,7 @@ app.get('/categories', (req, res) => {
 // search name and description
 app.get('/search/:text', (req, res) => {
     if(mongoConnected) {
-        collection.find({ '$text': { '$search': req.params.text }}).toArray().then((hits) => {
+        cached('search:' + req.params.text, () => collection.find({ '$text': { '$search': req.params.text }}).toArray()).then((hits) => {
             res.json(hits);
         }).catch((e) => {
             req.log.error('ERROR', e);

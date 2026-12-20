@@ -6,7 +6,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "editable": true,
   "refresh": "10s",
   "time": {
@@ -114,7 +114,7 @@
       "id": 3,
       "type": "stat",
       "title": "Karpenter nodes",
-      "description": "Burst nodes added by Karpenter.",
+      "description": "Burst nodes Karpenter added for the shop (the load generator's own node is not counted).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -153,7 +153,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(kube_node_labels{label_karpenter_sh_nodepool!=\"\"}) or vector(0)",
+          "expr": "count(kube_node_labels{label_karpenter_sh_nodepool=~\"general-spot|critical-ondemand\"}) or vector(0)",
           "instant": false
         }
       ]

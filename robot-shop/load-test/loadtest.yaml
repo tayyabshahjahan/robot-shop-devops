@@ -1,0 +1,114 @@
+# In-cluster Locust for the flash-sale test (run with ./run.sh, removed with
+# ./run.sh cleanup). Not part of the shop: nothing here is deployed by Argo CD.
+#
+# The load generator gets its own Karpenter NodePool, tainted so nothing else
+# lands there: Locust burning CPU next to the services would distort exactly
+# what the test measures. It targets the public URL, so requests take the same
+# path as real shoppers (NLB -> NGINX ingress -> web -> services).
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: loadgen
+spec:
+  template:
+    metadata:
+      labels: { workload-tier: loadgen }
+    spec:
+      nodeClassRef: { group: karpenter.k8s.aws, kind: EC2NodeClass, name: default }
+      taints:
+        - { key: dedicated, value: loadgen, effect: NoSchedule }
+      requirements:
+        - { key: karpenter.sh/capacity-type, operator: In, values: [spot, on-demand] }
+        - { key: node.kubernetes.io/instance-type, operator: In, values: [c7i-flex.large] }
+  limits:
+    cpu: "4"
+  disruption:
+    consolidationPolicy: WhenEmpty
+    consolidateAfter: 1m
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: load-test
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: locust-master
+  namespace: load-test
+spec:
+  selector: { app: locust, role: master }
+  ports:
+    - { name: comm, port: 5557 }
+---
+# Master: runs the FlashSale shape headless, writes the HTML report and CSVs,
+# then stays up so run.sh can copy them out.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: locust-master
+  namespace: load-test
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: { app: locust, role: master }
+    spec:
+      restartPolicy: Never
+      nodeSelector: { workload-tier: loadgen }
+      tolerations: [{ key: dedicated, operator: Equal, value: loadgen, effect: NoSchedule }]
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: locust
+          image: locustio/locust:2.48.0
+          command: ["sh", "-c"]
+          args:
+            - >-
+              locust -f /mnt/locust/locustfile.py --master --headless
+              --host https://robot-shop.app --expect-workers 2
+              --html /reports/report.html --csv /reports/stats --csv-full-history
+              --exit-code-on-error 0;
+              touch /reports/DONE; sleep 3600
+          env:
+            - { name: PEAK_USERS, value: "200" }
+            - { name: BASE_USERS, value: "20" }
+          resources:
+            requests: { cpu: 200m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: locustfile, mountPath: /mnt/locust }
+            - { name: reports, mountPath: /reports }
+      volumes:
+        - { name: locustfile, configMap: { name: locustfile } }
+        - { name: reports, emptyDir: {} }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: locust-worker
+  namespace: load-test
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: locust, role: worker } }
+  template:
+    metadata:
+      labels: { app: locust, role: worker }
+    spec:
+      nodeSelector: { workload-tier: loadgen }
+      tolerations: [{ key: dedicated, operator: Equal, value: loadgen, effect: NoSchedule }]
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: locust
+          image: locustio/locust:2.48.0
+          args: ["-f", "/mnt/locust/locustfile.py", "--worker", "--master-host", "locust-master"]
+          resources:
+            requests: { cpu: 500m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: locustfile, mountPath: /mnt/locust }
+      volumes:
+        - { name: locustfile, configMap: { name: locustfile } }
