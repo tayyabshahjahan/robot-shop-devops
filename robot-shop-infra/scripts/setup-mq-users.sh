@@ -11,7 +11,12 @@
 # Permissions on vhost "/" (configure / write / read), tested against the code:
 #   payment   ^(robot-shop|orders)$  ^(robot-shop|orders)$  ^robot-shop$
 #   dispatch  ^(robot-shop|orders)$  ^orders$               ^(robot-shop|orders)$
-#   keda      no permissions, "monitoring" tag: reads queue depth over HTTP
+#   keda      ^$                     ^$                     ^$
+#             plus the "monitoring" tag: reads queue depth over the HTTP API.
+#             The empty-match permissions are still needed - without any entry
+#             for the vhost the API answers 401 "not authorised to access
+#             virtual host" - but match no exchange or queue, so keda can
+#             neither consume, publish, nor declare anything.
 #
 # Idempotent: existing passwords are reused, and the API calls are PUTs.
 source "$(dirname "$0")/lib.sh"
@@ -76,6 +81,7 @@ $(restricted_container)
               call PUT /users/keda     "{\"password\":\"\$KEDA_PASS\",\"tags\":\"monitoring\"}"
               call PUT /permissions/%2F/payment  '{"configure":"^(robot-shop|orders)\$","write":"^(robot-shop|orders)\$","read":"^robot-shop\$"}'
               call PUT /permissions/%2F/dispatch '{"configure":"^(robot-shop|orders)\$","write":"^orders\$","read":"^(robot-shop|orders)\$"}'
+              call PUT /permissions/%2F/keda     '{"configure":"^\$","write":"^\$","read":"^\$"}'
               echo "users and permissions in place"
           volumeMounts: [{ name: tmp, mountPath: /tmp }]
       volumes: [{ name: tmp, emptyDir: {} }]

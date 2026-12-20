@@ -10,6 +10,15 @@
 # Cost guard: `limits` caps the CPU each pool may add, well inside the
 # account's EC2 vCPU quotas (Spot 32, On-Demand 16 in us-east-1).
 #
+# Instance types: this AWS account is on the Free plan, where EC2 refuses any
+# instance type that is not Free Tier eligible ("InvalidParameterCombination:
+# The specified instance type is not eligible for Free Tier", which Karpenter
+# reports as UnfulfillableCapacity). Of the eligible types only the two -flex
+# ones are big enough for these workloads (the rest are micro/small burstables):
+#   aws ec2 describe-instance-types --filters Name=free-tier-eligible,Values=true
+# On a paid plan, widen this to instance-category c/m/r, generation > 5, so
+# Spot can draw on many more capacity pools.
+#
 # ${CLUSTER} and ${KARPENTER_NODE_ROLE} are filled in by install.sh.
 apiVersion: karpenter.k8s.aws/v1
 kind: EC2NodeClass
@@ -55,10 +64,7 @@ spec:
       requirements:
         - { key: karpenter.sh/capacity-type, operator: In, values: [spot] }
         - { key: kubernetes.io/arch, operator: In, values: [amd64] }
-        # Many instance types = many Spot capacity pools to choose from.
-        - { key: karpenter.k8s.aws/instance-category, operator: In, values: [c, m, r] }
-        - { key: karpenter.k8s.aws/instance-generation, operator: Gt, values: ["5"] }
-        - { key: karpenter.k8s.aws/instance-cpu, operator: In, values: ["2", "4"] }
+        - { key: node.kubernetes.io/instance-type, operator: In, values: [c7i-flex.large, m7i-flex.large] }
       # Replace every node at least weekly (fresh AMI, no long-lived drift).
       expireAfter: 168h
   limits:
@@ -85,9 +91,7 @@ spec:
       requirements:
         - { key: karpenter.sh/capacity-type, operator: In, values: [on-demand] }
         - { key: kubernetes.io/arch, operator: In, values: [amd64] }
-        - { key: karpenter.k8s.aws/instance-category, operator: In, values: [c, m] }
-        - { key: karpenter.k8s.aws/instance-generation, operator: Gt, values: ["5"] }
-        - { key: karpenter.k8s.aws/instance-cpu, operator: In, values: ["2", "4"] }
+        - { key: node.kubernetes.io/instance-type, operator: In, values: [c7i-flex.large, m7i-flex.large] }
       expireAfter: 168h
   limits:
     cpu: "8"
