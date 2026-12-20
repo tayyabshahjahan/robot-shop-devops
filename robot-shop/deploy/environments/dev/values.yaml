@@ -12,7 +12,7 @@
 image:
   registry: 261732723773.dkr.ecr.us-east-1.amazonaws.com
   tags:
-    web: c11014a279c1
+    web: 7ef2243b45da
     catalogue: 61fe92f21962
     user: 61fe92f21962
     cart: 61fe92f21962
@@ -21,7 +21,7 @@ image:
     ratings: 61fe92f21962
     dispatch: 61fe92f21962
     # Post-deploy smoke test (robot-shop/tests); empty until CI first builds it.
-    smoke: 30aa4b953969
+    smoke: 7ef2243b45da
 
 aws:
   region: us-east-1
