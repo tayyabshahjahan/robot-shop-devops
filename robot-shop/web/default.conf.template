@@ -27,6 +27,10 @@ server {
         # The UI uses HTML5 routes (/product/RD-10, /cart): any path that isn't
         # a real file gets the app shell, so reloads and shared links work.
         try_files $uri $uri/ /index.html;
+        # Revalidate on every load (cheap 304s). Without this, browsers guess a
+        # freshness lifetime from Last-Modified and keep serving old files for
+        # days after a release.
+        add_header Cache-Control "no-cache" always;
     }
 
     location /images/ {

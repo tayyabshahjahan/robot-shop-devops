@@ -1,6 +1,11 @@
 (function(angular) {
     'use strict';
 
+    // Replaced with a content hash at image build time (web/Dockerfile), so a
+    // new release never mixes with templates a browser cached earlier.
+    var BUILD = '__BUILD__';
+    function tpl(name) { return name + '?v=' + BUILD; }
+
     var robotshop = angular.module('robotshop', ['ngRoute'])
 
     // Share user between controllers
@@ -18,25 +23,25 @@
 
     robotshop.config(['$routeProvider', '$locationProvider', ($routeProvider, $locationProvider) => {
         $routeProvider.when('/', {
-            templateUrl: 'splash.html',
+            templateUrl: tpl('splash.html'),
             controller: 'shopform'
         }).when('/search/:text', {
-            templateUrl: 'search.html',
+            templateUrl: tpl('search.html'),
             controller: 'searchform'
         }).when('/product/:sku', {
-            templateUrl: 'product.html',
+            templateUrl: tpl('product.html'),
             controller: 'productform'
         }).when('/login', {
-            templateUrl: 'login.html',
+            templateUrl: tpl('login.html'),
             controller: 'loginform'
         }).when('/cart', {
-            templateUrl: 'cart.html',
+            templateUrl: tpl('cart.html'),
             controller: 'cartform'
         }).when('/shipping', {
-            templateUrl: 'shipping.html',
+            templateUrl: tpl('shipping.html'),
             controller: 'shipform'
         }).when('/payment', {
-            templateUrl: 'payment.html',
+            templateUrl: tpl('payment.html'),
             controller: 'paymentform'
         }).otherwise({
             redirectTo: '/'

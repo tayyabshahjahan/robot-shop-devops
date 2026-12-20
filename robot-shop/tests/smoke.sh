@@ -117,7 +117,7 @@ pass "internal endpoints blocked"
 # UI shell: the page and every local script/stylesheet it references load, and
 # a deep link (HTML5 route) serves the app instead of a 404.
 curl -sS -m 30 -o "$body" "$BASE/" || fail "home page unreachable"
-assets="$("$PY" -c 'import re,sys; print("\n".join(re.findall(r"(?:src|href)=\"(/[^\"]+\.(?:js|css))\"", open(sys.argv[1]).read())))' "$body" | tr -d '\r')"
+assets="$("$PY" -c 'import re,sys; print("\n".join(re.findall(r"(?:src|href)=\"(/[^\"?]+\.(?:js|css)(?:\?[^\"]*)?)\"", open(sys.argv[1]).read())))' "$body" | tr -d '\r')"
 [ -n "$assets" ] || fail "home page references no scripts or stylesheets"
 for a in $assets; do
   c="$(curl -sS -m 30 -o "$body.asset" -w '%{http_code}' "$BASE$a")" || c=000

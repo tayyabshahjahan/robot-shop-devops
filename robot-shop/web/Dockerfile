@@ -43,8 +43,15 @@ RUN sed -i -e '/^user /d' -e 's#^pid .*#pid /tmp/nginx.pid;#' /etc/nginx/nginx.c
 COPY --chmod=755 entrypoint.sh /entrypoint.sh
 COPY default.conf.template /etc/nginx/templates/default.conf.template
 COPY static /usr/share/nginx/html
-RUN cp /usr/share/nginx/html/empty.html /usr/share/nginx/html/eum.html \
- && chown nginx:nginx /usr/share/nginx/html/eum.html
+# Cache-busting: stamp a hash of the UI files into every asset and template URL
+# (?v=<hash>). A changed file gets a new URL, so browsers can never combine a
+# new page with a stylesheet or script cached from an older release.
+RUN cd /usr/share/nginx/html \
+ && v="$(find . -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' \) | sort | xargs cat | md5sum | cut -c1-12)" \
+ && sed -i "s/__BUILD__/$v/g" index.html js/controller.js \
+ && ! grep -q __BUILD__ index.html js/controller.js \
+ && cp empty.html eum.html \
+ && chown nginx:nginx eum.html
 
 USER nginx
 
