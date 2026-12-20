@@ -16,9 +16,12 @@ sources: [ingress]
 policy: sync
 registry: txt
 txtOwnerId: robot-shop-dev
-# Ownership records get a prefix so they never collide with the alias record
-# at the zone apex (a name can't hold both an alias and an apex TXT cleanly).
-txtPrefix: "edns-"
+# Ownership records live at edns-a.robot-shop.app, edns-aaaa.robot-shop.app.
+# The prefix must END IN A DOT for an apex domain: a plain "edns-" produces
+# "edns-a-robot-shop.app", a sibling under .app outside this zone, which
+# ExternalDNS silently drops - leaving the alias unowned, so it would never be
+# updated to a rebuilt cluster's new NLB.
+txtPrefix: "edns-%{record_type}."
 
 domainFilters: []   # set by install.sh
 
