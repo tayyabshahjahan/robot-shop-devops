@@ -46,12 +46,16 @@ COPY static /usr/share/nginx/html
 # Cache-busting: stamp a hash of the UI files into every asset and template URL
 # (?v=<hash>). A changed file gets a new URL, so browsers can never combine a
 # new page with a stylesheet or script cached from an older release.
-RUN cd /usr/share/nginx/html \
- && v="$(find . -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' \) | sort | xargs cat | md5sum | cut -c1-12)" \
+# pipefail: a failure anywhere in the hashing pipe must fail the build, not
+# silently stamp the hash of empty input (busybox ash supports it).
+SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
+WORKDIR /usr/share/nginx/html
+RUN v="$(find . -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' \) | sort | xargs cat | md5sum | cut -c1-12)" \
  && sed -i "s/__BUILD__/$v/g" index.html js/controller.js \
  && ! grep -q __BUILD__ index.html js/controller.js \
  && cp empty.html eum.html \
  && chown nginx:nginx eum.html
+WORKDIR /
 
 USER nginx
 
