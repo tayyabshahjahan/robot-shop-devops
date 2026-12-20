@@ -24,6 +24,9 @@ server {
         root   /usr/share/nginx/html;
         index  index.html index.htm;
         ssi    on;
+        # The UI uses HTML5 routes (/product/RD-10, /cart): any path that isn't
+        # a real file gets the app shell, so reloads and shared links work.
+        try_files $uri $uri/ /index.html;
     }
 
     location /images/ {

@@ -25,7 +25,7 @@ done
 [ -n "$PY" ] || { echo "python 3 is required" >&2; exit 1; }
 
 body="$(mktemp)"
-trap 'rm -f "$body"' EXIT
+trap 'rm -f "$body" "$body.asset"' EXIT
 
 pass() { printf '  ok   %s\n' "$*"; }
 fail() { printf '  FAIL %s\n' "$*" >&2; printf '       response: %s\n' "$(head -c 300 "$body")" >&2; exit 1; }
@@ -113,5 +113,18 @@ for path in /user/users /shipping/memory /cart/metrics /payment/metrics /catalog
   [ "$code" = 404 ] || fail "$path is reachable from outside (HTTP $code), expected 404"
 done
 pass "internal endpoints blocked"
+
+# UI shell: the page and every local script/stylesheet it references load, and
+# a deep link (HTML5 route) serves the app instead of a 404.
+curl -sS -m 30 -o "$body" "$BASE/" || fail "home page unreachable"
+assets="$("$PY" -c 'import re,sys; print("\n".join(re.findall(r"(?:src|href)=\"(/[^\"]+\.(?:js|css))\"", open(sys.argv[1]).read())))' "$body" | tr -d '\r')"
+[ -n "$assets" ] || fail "home page references no scripts or stylesheets"
+for a in $assets; do
+  c="$(curl -sS -m 30 -o "$body.asset" -w '%{http_code}' "$BASE$a")" || c=000
+  [ "$c" = 200 ] || fail "UI asset $a returned $c"
+done
+c="$(curl -sS -m 30 -o "$body" -w '%{http_code}' "$BASE/product/RD-10")" || c=000
+[ "$c" = 200 ] && grep -q 'ng-app' "$body" || fail "deep link /product/RD-10 returned $c"
+pass "UI assets and deep links: $(echo "$assets" | wc -l | tr -d ' ') files"
 
 echo "smoke test passed"
