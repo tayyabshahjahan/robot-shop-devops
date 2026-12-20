@@ -39,9 +39,9 @@ ingress:
   host: robot-shop.app
   tls:
     enabled: true
-    # Staging first: its certificates aren't browser-trusted, but it has no
-    # meaningful rate limits. Switch to letsencrypt-prod once staging issues.
-    clusterIssuer: letsencrypt-staging
+    # Production: browser-trusted. Staging (letsencrypt-staging) issued
+    # first to prove the DNS-01 setup without spending production rate limits.
+    clusterIssuer: letsencrypt-prod
 
 smokeTest:
   # Switched on by CI once the first smoke image exists.
