@@ -117,28 +117,23 @@ Argo CD reverts the cluster within about three minutes. Changes made with
 
 Argo CD will adopt the result once it is back, as long as Git matches.
 
-### Domain and TLS (later)
+### Domain and TLS
 
-Set `ingress.host` and `ingress.tls` in `environments/dev/values.yaml`. Use
-`letsencrypt-staging` until a certificate issues, then `letsencrypt-prod`;
-production rate-limits failed validations.
+The shop is served at **https://robot-shop.app**.
 
-## Checks after the first deploy
+| Piece | Where | Does |
+|---|---|---|
+| Route 53 hosted zone | `../shared` (never destroyed) | keeps the same 4 nameservers, set once at name.com |
+| ExternalDNS | `../k8s-platform` | points `robot-shop.app` at the current NLB; follows it across rebuilds |
+| cert-manager + Let's Encrypt | `../k8s-platform` | issues and renews the certificate with DNS-01 (a TXT record in Route 53) |
+| `ingress.host` / `ingress.tls` | `environments/dev/values.yaml` | turns it on for the app |
+
+Both controllers use IRSA roles limited to this one zone (`infra/iam-dns.tf`).
+Use `letsencrypt-staging` until a certificate issues, then `letsencrypt-prod`;
+production allows 5 duplicate certificates per week.
 
 ```bash
-kubectl -n robot-shop get pods,externalsecret,pvc
-kubectl -n robot-shop exec deploy/cart -- wget -qO- localhost:8080/ready      # {"redis":true}
-kubectl -n robot-shop exec redis-0 -c sentinel -- sh -c \
-  'REDISCLI_AUTH=$REDIS_PASSWORD valkey-cli -p 26379 sentinel get-master-addr-by-name mymaster'
+kubectl -n robot-shop get certificate          # READY True
+kubectl -n external-dns logs deploy/external-dns | tail
+dig +short robot-shop.app                      # NLB IPs
 ```
-
-Then buy something through the NLB hostname. dispatch logs `order <id>` once the
-order is consumed.
-
-## Not verified yet
-
-- Sentinel failover on real node loss. Locally, the frozen-master case recovers
-  in about 6 seconds. Planned for the Phase 6 failure tests.
-
-Verified on EKS: IAM database authentication to RDS, AMQPS to Amazon MQ, and
-kubelet probes passing the default-deny network policies.

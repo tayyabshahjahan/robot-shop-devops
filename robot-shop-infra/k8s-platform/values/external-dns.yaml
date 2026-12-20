@@ -1,0 +1,42 @@
+# ExternalDNS: keeps the Route 53 record for the shop pointing at the current
+# NLB. The NLB hostname changes on every cluster rebuild; this is what makes
+# robot-shop.app follow it without anyone touching DNS.
+#
+# install.sh sets the domain filter and the IRSA role ARN from Terraform.
+
+provider:
+  name: aws
+
+# Only Ingresses: the app's single public entry point. Services of type
+# LoadBalancer are not published.
+sources: [ingress]
+
+# sync deletes records it created when the Ingress goes away (and only those:
+# ownership is tracked in TXT records tagged with txtOwnerId).
+policy: sync
+registry: txt
+txtOwnerId: robot-shop-dev
+# Ownership records get a prefix so they never collide with the alias record
+# at the zone apex (a name can't hold both an alias and an apex TXT cleanly).
+txtPrefix: "edns-"
+
+domainFilters: []   # set by install.sh
+
+serviceAccount:
+  create: true
+  name: external-dns
+  annotations:
+    eks.amazonaws.com/role-arn: ""   # set by install.sh
+
+extraArgs:
+  - --aws-zone-type=public
+
+# React to Ingress changes immediately; the 1m loop is the fallback.
+triggerLoopOnEvent: true
+
+tolerations:
+  - { key: capacity-type, operator: Equal, value: spot, effect: NoSchedule }
+
+resources:
+  requests: { cpu: 10m, memory: 48Mi }
+  limits: { memory: 128Mi }

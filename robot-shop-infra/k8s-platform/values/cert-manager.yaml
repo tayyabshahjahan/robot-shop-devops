@@ -20,3 +20,17 @@ resources:
 
 prometheus:
   enabled: false   # monitoring is a later phase
+
+# DNS-01 via Route 53 uses IRSA. install.sh sets the role ARN from Terraform;
+# the role trusts exactly cert-manager/cert-manager.
+serviceAccount:
+  name: cert-manager
+  annotations:
+    eks.amazonaws.com/role-arn: ""   # set by install.sh
+
+# The projected IRSA token must be readable by cert-manager's non-root user.
+securityContext:
+  runAsNonRoot: true
+  fsGroup: 1001
+  seccompProfile:
+    type: RuntimeDefault

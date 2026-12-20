@@ -4,7 +4,8 @@
 #   gp3 StorageClass       default storage for PVCs (EBS CSI addon is in Terraform)
 #   metrics-server         resource metrics for HPA and `kubectl top`
 #   external-secrets       Secrets Manager -> Kubernetes Secrets, via IRSA
-#   cert-manager           Let's Encrypt certificates (issuers only if ACME_EMAIL set)
+#   cert-manager           Let's Encrypt certificates via DNS-01 (issuers only with a domain)
+#   external-dns           Route 53 record for the domain -> the current NLB (only with a domain)
 #   nginx-ingress (F5)     the single public entry point, behind an NLB
 #   argo-cd                GitOps: deploys robot-shop from Git (pull, not push)
 #
@@ -12,7 +13,10 @@
 # is safe to re-run after a failure or to roll out a version bump.
 #
 # Usage (from anywhere, with kubectl pointed at the cluster):
-#   ACME_EMAIL=you@example.com ./install.sh
+#   ./install.sh
+#
+# The domain comes from Terraform (dns_zone_name). Without one, DNS and TLS
+# are skipped and the shop is served over HTTP on the NLB hostname.
 #
 # Versions are pinned here, not "latest": a platform upgrade should be a
 # reviewed diff, never a side effect of re-running a script.
@@ -23,6 +27,7 @@ EXTERNAL_SECRETS_VERSION="2.15.0"
 METRICS_SERVER_VERSION="3.14.0"
 NGINX_INGRESS_VERSION="2.9.2"     # F5 NGINX Ingress Controller 5.8.2
 ARGO_CD_VERSION="10.20.12"        # Argo CD v3.6.6
+EXTERNAL_DNS_VERSION="1.24.0"     # ExternalDNS v0.24.0
 
 # What Argo CD deploys from. Public repository: no credentials needed.
 GIT_REPO_URL="${GIT_REPO_URL:-https://github.com/tayyabshahjahan/robot-shop-devops.git}"
@@ -45,6 +50,11 @@ log "reading Terraform outputs from $tf_dir"
 AWS_REGION="$(tf_out aws_region)"
 ESO_ROLE_ARN="$(terraform -chdir="$tf_dir" output -json irsa_role_arns | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["external-secrets"])')"
 CLUSTER="$(tf_out eks_cluster_name)"
+role_arn() { terraform -chdir="$tf_dir" output -json irsa_role_arns | "$PY" -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1], ""))' "$1"; }
+DNS_ZONE_NAME="$(tf_out dns_zone_name 2>/dev/null || true)"
+DNS_ZONE_ID="$(terraform -chdir="$tf_dir" output -raw dns_zone_id 2>/dev/null | grep -v null || true)"
+CERT_MANAGER_ROLE_ARN="$(role_arn cert-manager)"
+EXTERNAL_DNS_ROLE_ARN="$(role_arn external-dns)"
 export AWS_REGION
 echo "cluster=$CLUSTER region=$AWS_REGION"
 
@@ -63,6 +73,7 @@ helm repo add jetstack https://charts.jetstack.io --force-update >/dev/null
 helm repo add external-secrets https://charts.external-secrets.io --force-update >/dev/null
 helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server --force-update >/dev/null
 helm repo add argo https://argoproj.github.io/argo-helm --force-update >/dev/null
+helm repo add external-dns https://kubernetes-sigs.github.io/external-dns/ --force-update >/dev/null
 helm repo update >/dev/null
 
 log "StorageClass gp3 (default)"
@@ -88,12 +99,22 @@ envsubst '${AWS_REGION}' < "$here/manifests/cluster-secret-store.yaml" | kubectl
 log "cert-manager $CERT_MANAGER_VERSION"
 helm upgrade --install cert-manager jetstack/cert-manager \
   --version "$CERT_MANAGER_VERSION" -n cert-manager --create-namespace \
-  -f "$here/values/cert-manager.yaml" --wait
-if [ -n "${ACME_EMAIL:-}" ]; then
-  export ACME_EMAIL
-  envsubst '${ACME_EMAIL}' < "$here/manifests/cluster-issuers.yaml" | kubectl apply -f -
+  -f "$here/values/cert-manager.yaml" \
+  --set-string "serviceAccount.annotations.eks\.amazonaws\.com/role-arn=$CERT_MANAGER_ROLE_ARN" \
+  --wait
+if [ -n "$DNS_ZONE_NAME" ] && [ -n "$DNS_ZONE_ID" ]; then
+  export DNS_ZONE_NAME DNS_ZONE_ID
+  envsubst '${DNS_ZONE_NAME} ${DNS_ZONE_ID} ${AWS_REGION}' < "$here/manifests/cluster-issuers.yaml" | kubectl apply -f -
+
+  log "external-dns $EXTERNAL_DNS_VERSION ($DNS_ZONE_NAME)"
+  helm upgrade --install external-dns external-dns/external-dns \
+    --version "$EXTERNAL_DNS_VERSION" -n external-dns --create-namespace \
+    -f "$here/values/external-dns.yaml" \
+    --set "domainFilters[0]=$DNS_ZONE_NAME" \
+    --set-string "serviceAccount.annotations.eks\.amazonaws\.com/role-arn=$EXTERNAL_DNS_ROLE_ARN" \
+    --wait
 else
-  echo "ACME_EMAIL not set: skipping Let's Encrypt ClusterIssuers (fine until a domain exists)"
+  echo "no dns_zone_name in Terraform: skipping Let's Encrypt issuers and ExternalDNS"
 fi
 
 log "nginx-ingress $NGINX_INGRESS_VERSION"

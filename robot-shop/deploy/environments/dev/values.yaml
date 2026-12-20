@@ -34,10 +34,13 @@ aws:
     ratings: ratings_svc
 
 ingress:
-  # Set when the domain exists; TLS then switches on.
-  host: ""
+  # robot-shop.app is on the HSTS preload list (the whole .app TLD is), so
+  # browsers only ever open it over HTTPS.
+  host: robot-shop.app
   tls:
-    enabled: false
+    enabled: true
+    # Staging first: its certificates aren't browser-trusted, but it has no
+    # meaningful rate limits. Switch to letsencrypt-prod once staging issues.
     clusterIssuer: letsencrypt-staging
 
 smokeTest:

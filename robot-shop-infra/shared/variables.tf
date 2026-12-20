@@ -75,3 +75,14 @@ variable "github_oidc_sub_prefix" {
     error_message = "github_oidc_sub_prefix must start with \"repo:\" and contain no wildcards."
   }
 }
+
+variable "dns_zone_name" {
+  description = "Public domain for the shop (e.g. \"robot-shop.app\"). Empty creates no hosted zone."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.dns_zone_name == "" || can(regex("^([a-z0-9-]+\\.)+[a-z]{2,}$", var.dns_zone_name))
+    error_message = "dns_zone_name must be a lowercase domain name without a trailing dot."
+  }
+}

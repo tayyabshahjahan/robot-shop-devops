@@ -481,3 +481,9 @@ variable "github_oidc_sub_prefix" {
     error_message = "github_oidc_sub_prefix must start with \"repo:\" and contain no wildcards."
   }
 }
+
+variable "dns_zone_name" {
+  description = "Public domain whose Route 53 zone (created by ../shared) ExternalDNS and cert-manager may write to. Empty creates no DNS roles."
+  type        = string
+  default     = ""
+}

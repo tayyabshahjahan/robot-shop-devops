@@ -1,11 +1,16 @@
-# Let's Encrypt issuers. Use staging until the Ingress works end to end: the
-# production endpoint rate-limits failed validations, and a misconfigured
-# Ingress can burn through the limit in minutes.
+# Let's Encrypt issuers, validated with DNS-01 against Route 53.
 #
-# The solver Ingress is edited in place rather than created alongside: F5's
-# controller rejects a second Ingress for the same host, which is what
-# cert-manager's default solver would make. The app's Ingress carries
-# acme.cert-manager.io/http01-edit-in-place: "true" for the same reason.
+# Use staging until a certificate issues end to end: production rate-limits
+# failed validations and duplicate certificates (5 per week for the same
+# name), and a misconfiguration can burn through that quickly.
+#
+# DNS-01 rather than HTTP-01: cert-manager writes a short-lived
+# _acme-challenge TXT record in the zone (IRSA role robot-shop-dev-cert-manager-irsa,
+# limited to this zone) instead of running a solver pod that the default-deny
+# NetworkPolicies would block. It also works before the site is reachable.
+#
+# No email: Let's Encrypt stopped sending expiry emails in 2025, and
+# cert-manager renews 30 days before expiry anyway.
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:
@@ -13,13 +18,15 @@ metadata:
 spec:
   acme:
     server: https://acme-staging-v02.api.letsencrypt.org/directory
-    email: ${ACME_EMAIL}
     privateKeySecretRef:
       name: letsencrypt-staging-account
     solvers:
-      - http01:
-          ingress:
-            ingressClassName: nginx
+      - selector:
+          dnsZones: ["${DNS_ZONE_NAME}"]
+        dns01:
+          route53:
+            region: ${AWS_REGION}
+            hostedZoneID: ${DNS_ZONE_ID}
 ---
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
@@ -28,10 +35,12 @@ metadata:
 spec:
   acme:
     server: https://acme-v02.api.letsencrypt.org/directory
-    email: ${ACME_EMAIL}
     privateKeySecretRef:
       name: letsencrypt-prod-account
     solvers:
-      - http01:
-          ingress:
-            ingressClassName: nginx
+      - selector:
+          dnsZones: ["${DNS_ZONE_NAME}"]
+        dns01:
+          route53:
+            region: ${AWS_REGION}
+            hostedZoneID: ${DNS_ZONE_ID}

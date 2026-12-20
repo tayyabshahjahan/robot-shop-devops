@@ -17,3 +17,13 @@ output "ci_push_role_arn" {
   description = "Set as the AWS_PUSH_ROLE_ARN repository variable in GitHub."
   value       = aws_iam_role.ci_push.arn
 }
+
+output "dns_zone_id" {
+  description = "Route 53 hosted zone ID, or null when no domain is configured."
+  value       = one(aws_route53_zone.public[*].zone_id)
+}
+
+output "dns_name_servers" {
+  description = "Set these four as the domain's nameservers at the registrar."
+  value       = one(aws_route53_zone.public[*].name_servers)
+}

@@ -206,6 +206,7 @@ output "irsa_role_arns" {
       external-secrets   = aws_iam_role.external_secrets.arn
       aws-ebs-csi-driver = aws_iam_role.ebs_csi.arn
     },
+    { for name, role in aws_iam_role.dns : name => role.arn },
   )
 }
 
@@ -294,4 +295,14 @@ locals {
           role-to-assume: ${coalesce(one(aws_iam_role.github_ci[*].arn), "")}
           aws-region: ${var.aws_region}
   EOT
+}
+
+output "dns_zone_name" {
+  description = "Public domain served by the ingress, or empty when none is configured."
+  value       = var.dns_zone_name
+}
+
+output "dns_zone_id" {
+  description = "Route 53 hosted zone ID the DNS controllers write to, or null."
+  value       = one(data.aws_route53_zone.public[*].zone_id)
 }
