@@ -12,7 +12,7 @@
 image:
   registry: 261732723773.dkr.ecr.us-east-1.amazonaws.com
   tags:
-    web: c719aa57409d
+    web: 2827d6a2a12d
     catalogue: 2916622ec4eb
     user: 61fe92f21962
     cart: 61fe92f21962
