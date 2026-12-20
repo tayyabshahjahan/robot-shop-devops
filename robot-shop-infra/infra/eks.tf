@@ -128,6 +128,13 @@ module "eks" {
   node_iam_role_name            = "${var.cluster_name}-node-role"
   node_iam_role_use_name_prefix = false
 
+  # Nodes Karpenter launches join this security group, found by this tag, so
+  # they get the same rules as the node groups (including reaching RDS and
+  # the broker, whose security groups allow this group).
+  node_security_group_tags = {
+    "karpenter.sh/discovery" = var.cluster_name
+  }
+
   #############################################################################
   # Cluster addons
   #

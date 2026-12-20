@@ -3,7 +3,7 @@ Voluntary disruptions (node drains, Spot rebalancing, cluster upgrades) may
 take at most one pod of each service at a time.
 */}}
 {{- range $name, $svc := .Values.services }}
-{{- if gt (int ($svc.replicas | default $.Values.defaults.replicas)) 1 }}
+{{- if gt (int (include "robot-shop.minReplicas" (dict "svc" $svc "root" $))) 1 }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

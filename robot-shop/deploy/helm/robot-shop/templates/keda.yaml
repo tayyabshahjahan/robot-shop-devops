@@ -1,0 +1,92 @@
+{{- /*
+KEDA scaling on RabbitMQ queue depth, for services with a `queueScaling` block.
+
+  ExternalSecret keda-rabbitmq   the broker's management API URL plus the
+                                 monitoring-only `keda` user, from Secrets Manager
+  TriggerAuthentication          hands those to KEDA's rabbitmq scaler
+  ScaledObject                   KEDA creates and drives an HPA from it
+
+KEDA reads the depth over HTTPS (management API), so the keda user needs no
+AMQP permissions: it cannot read, publish or delete messages.
+*/}}
+{{- if .Values.keda.enabled }}
+{{- $scaled := list }}
+{{- range $name, $svc := .Values.services }}
+{{- if eq (include "robot-shop.scaler" (dict "svc" $svc "root" $)) "keda" }}{{ $scaled = append $scaled $name }}{{ end }}
+{{- end }}
+{{- if $scaled }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: keda-rabbitmq
+  labels:
+    {{- include "robot-shop.labels" (dict "name" "keda" "root" $) | nindent 4 }}
+spec:
+  refreshInterval: {{ $.Values.externalSecrets.refreshInterval }}
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: {{ $.Values.externalSecrets.store }}
+  target:
+    name: keda-rabbitmq
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      data:
+        host: {{ `https://{{ .mqhost }}` | quote }}
+        username: {{ `{{ .username }}` | quote }}
+        password: {{ `{{ .password }}` | quote }}
+  data:
+    - secretKey: mqhost
+      remoteRef: { key: {{ printf "%s/endpoints" $.Values.externalSecrets.prefix }}, property: mq_host }
+    - secretKey: username
+      remoteRef: { key: {{ printf "%s/mq-keda-credentials" $.Values.externalSecrets.prefix }}, property: username }
+    - secretKey: password
+      remoteRef: { key: {{ printf "%s/mq-keda-credentials" $.Values.externalSecrets.prefix }}, property: password }
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: rabbitmq-monitoring
+  labels:
+    {{- include "robot-shop.labels" (dict "name" "keda" "root" $) | nindent 4 }}
+spec:
+  secretTargetRef:
+    - { parameter: host, name: keda-rabbitmq, key: host }
+    - { parameter: username, name: keda-rabbitmq, key: username }
+    - { parameter: password, name: keda-rabbitmq, key: password }
+{{- end }}
+{{- range $name := $scaled }}
+{{- $q := (index $.Values.services $name).queueScaling }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "robot-shop.labels" (dict "name" $name "root" $) | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ $name }}
+  minReplicaCount: {{ $q.minReplicas }}
+  maxReplicaCount: {{ $q.maxReplicas }}
+  pollingInterval: {{ $.Values.keda.pollingIntervalSeconds }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: {{ $.Values.autoscaling.scaleDownStabilizationSeconds }}
+          policies:
+            - { type: Percent, value: 50, periodSeconds: 60 }
+  triggers:
+    - type: rabbitmq
+      authenticationRef:
+        name: rabbitmq-monitoring
+      metadata:
+        protocol: http
+        vhostName: "/"
+        queueName: {{ $q.queue }}
+        mode: QueueLength
+        value: {{ $q.messagesPerPod | quote }}
+{{- end }}
+{{- end }}

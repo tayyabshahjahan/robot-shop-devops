@@ -24,12 +24,15 @@ spec:
     - { group: "", kind: ServiceAccount }
     - { group: apps, kind: Deployment }
     - { group: apps, kind: StatefulSet }
+    - { group: autoscaling, kind: HorizontalPodAutoscaler }
     - { group: batch, kind: Job }
     - { group: networking.k8s.io, kind: Ingress }
     - { group: networking.k8s.io, kind: NetworkPolicy }
     - { group: policy, kind: PodDisruptionBudget }
     - { group: external-secrets.io, kind: ExternalSecret }
     - { group: generators.external-secrets.io, kind: Password }
+    - { group: keda.sh, kind: ScaledObject }
+    - { group: keda.sh, kind: TriggerAuthentication }
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -62,11 +65,21 @@ spec:
       # The namespace is created by the setup scripts with Pod Security labels.
       - CreateNamespace=false
       - PruneLast=true
+      # Apply the ignoreDifferences below during sync too, not only when
+      # diffing: the autoscalers own Deployment replica counts.
+      - RespectIgnoreDifferences=true
     retry:
       limit: 3
       backoff: { duration: 30s, factor: 2, maxDuration: 5m }
   # Fields Kubernetes or controllers fill in after apply - not drift.
   ignoreDifferences:
+    # HPA / KEDA set the replica count. The chart leaves it out of autoscaled
+    # Deployments; this also keeps a sync from resetting it (e.g. the one that
+    # first removed the field, which would otherwise drop to 1 pod).
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
     - group: apps
       kind: StatefulSet
       jqPathExpressions:

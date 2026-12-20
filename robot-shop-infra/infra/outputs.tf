@@ -306,3 +306,13 @@ output "dns_zone_id" {
   description = "Route 53 hosted zone ID the DNS controllers write to, or null."
   value       = one(data.aws_route53_zone.public[*].zone_id)
 }
+
+output "karpenter_node_role_name" {
+  description = "IAM role for nodes Karpenter launches (EC2NodeClass spec.role)."
+  value       = module.karpenter.node_iam_role_name
+}
+
+output "karpenter_interruption_queue" {
+  description = "SQS queue carrying Spot interruption and rebalance events to Karpenter."
+  value       = module.karpenter.queue_name
+}

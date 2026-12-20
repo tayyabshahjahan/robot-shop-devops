@@ -1,0 +1,24 @@
+# KEDA: event-driven autoscaling. Robot Shop uses it to scale dispatch on the
+# depth of the RabbitMQ "orders" queue (robot-shop chart, templates/keda.yaml).
+#
+# On the On-Demand critical pool: if KEDA is evicted by a Spot reclaim during
+# a traffic spike, dispatch stops scaling exactly when it is needed.
+nodeSelector:
+  workload-tier: critical
+tolerations:
+  - { key: dedicated, operator: Equal, value: critical, effect: NoSchedule }
+
+operator:
+  # Leader election: one active, one standby that takes over in seconds.
+  replicaCount: 2
+
+resources:
+  operator:
+    requests: { cpu: 50m, memory: 96Mi }
+    limits: { memory: 512Mi }
+  metricServer:
+    requests: { cpu: 50m, memory: 96Mi }
+    limits: { memory: 512Mi }
+  webhooks:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }

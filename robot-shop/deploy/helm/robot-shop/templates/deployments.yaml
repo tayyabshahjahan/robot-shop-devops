@@ -10,7 +10,11 @@ metadata:
   labels:
     {{- include "robot-shop.labels" $ctx | nindent 4 }}
 spec:
+  {{- if not (include "robot-shop.scaler" (dict "svc" $svc "root" $)) }}
   replicas: {{ $svc.replicas | default $.Values.defaults.replicas }}
+  {{- end }}
+  {{- /* Autoscaled: no replicas field at all, or every Argo CD sync would
+       reset the count the autoscaler chose. */}}
   revisionHistoryLimit: 5
   # Never drop below the desired count during a rollout: a new pod must be
   # Ready before an old one goes.

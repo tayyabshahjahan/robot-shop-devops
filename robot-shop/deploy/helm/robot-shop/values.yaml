@@ -68,9 +68,32 @@ tiers:
 
 # Shared defaults for every service container.
 defaults:
+  # Fixed count, used only by services that are not autoscaled.
   replicas: 2
   # emptyDir mounted at each path; everything else is read-only.
   writablePaths: [/tmp]
+
+# Pod autoscaling (HPA) on CPU, for every service with an `autoscaling` block.
+# Utilisation is measured against the container's CPU *request*, so the
+# requests below are what "70%" means: right-size them from load-test data.
+# Off: every service runs the fixed defaults.replicas.
+autoscaling:
+  enabled: true
+  targetCPUUtilization: 70
+  # Scale up at once (double, or +4 pods, every 15s); scale down slowly (at
+  # most half the pods per minute, after 5 minutes of lower load), so a short
+  # dip between bursts does not throw away capacity that is needed again.
+  scaleDownStabilizationSeconds: 300
+
+# Event-driven autoscaling (KEDA) for services with a `queueScaling` block:
+# dispatch scales on the depth of the RabbitMQ queue it consumes, which is a
+# better signal than CPU for a worker that mostly waits on the broker.
+# KEDA reads the depth over the broker's management API (HTTPS) as the `keda`
+# user, which has the monitoring tag and no permission to read or publish.
+# Off (e.g. a cluster without KEDA): such services run defaults.replicas.
+keda:
+  enabled: true
+  pollingIntervalSeconds: 15
 
 # Per-service settings. `env` values go through `tpl`, so they may reference
 # other values ({{ .Values.aws.region }}). `secretEnv` maps an env var to a
@@ -78,6 +101,7 @@ defaults:
 services:
   web:
     tier: general
+    autoscaling: { minReplicas: 2, maxReplicas: 10 }
     port: 8080
     uid: 101
     # nginx writes its temp files, the rendered config and its pid file.
@@ -97,6 +121,7 @@ services:
 
   catalogue:
     tier: general
+    autoscaling: { minReplicas: 2, maxReplicas: 10 }
     port: 8080
     uid: 1000
     secretEnv:
@@ -109,6 +134,7 @@ services:
 
   user:
     tier: general
+    autoscaling: { minReplicas: 2, maxReplicas: 6 }
     port: 8080
     uid: 1000
     redisClient: true
@@ -122,6 +148,7 @@ services:
 
   cart:
     tier: general
+    autoscaling: { minReplicas: 2, maxReplicas: 10 }
     port: 8080
     uid: 1000
     redisClient: true
@@ -135,6 +162,7 @@ services:
 
   shipping:
     tier: general
+    autoscaling: { minReplicas: 2, maxReplicas: 4 }
     port: 8080
     uid: 10001
     env:
@@ -157,6 +185,7 @@ services:
   payment:
     # On-Demand: a Spot reclaim mid-checkout costs more than the saving.
     tier: critical
+    autoscaling: { minReplicas: 2, maxReplicas: 6 }
     port: 8080
     uid: 10001
     env:
@@ -178,6 +207,7 @@ services:
 
   ratings:
     tier: general
+    autoscaling: { minReplicas: 2, maxReplicas: 4 }
     port: 8080
     uid: 33
     # Apache's runtime/lock dirs and Symfony's cache/log dir.
@@ -201,6 +231,8 @@ services:
 
   dispatch:
     tier: general
+    # Ready orders per dispatch pod before KEDA adds another (queue "orders").
+    queueScaling: { minReplicas: 2, maxReplicas: 10, queue: orders, messagesPerPod: 20 }
     # No port, no Service: dispatch only consumes from RabbitMQ.
     uid: 65532
     writablePaths: []

@@ -75,3 +75,22 @@ capabilities:
 {{- end -}}
 {{- join "," $list -}}
 {{- end }}
+
+{{/*
+Which autoscaler owns a service's replica count: "keda", "hpa" or "" (fixed).
+Call with (dict "svc" $svc "root" $).
+*/}}
+{{- define "robot-shop.scaler" -}}
+{{- if and .svc.queueScaling .root.Values.keda.enabled -}}keda
+{{- else if and .svc.autoscaling .root.Values.autoscaling.enabled -}}hpa
+{{- end -}}
+{{- end }}
+
+{{/* The fewest pods a service ever runs: its autoscaler's minimum, or the fixed count. */}}
+{{- define "robot-shop.minReplicas" -}}
+{{- $scaler := include "robot-shop.scaler" . -}}
+{{- if eq $scaler "keda" -}}{{ .svc.queueScaling.minReplicas }}
+{{- else if eq $scaler "hpa" -}}{{ .svc.autoscaling.minReplicas }}
+{{- else -}}{{ .svc.replicas | default .root.Values.defaults.replicas }}
+{{- end -}}
+{{- end }}

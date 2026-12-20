@@ -3,6 +3,8 @@
 #
 #   gp3 StorageClass       default storage for PVCs (EBS CSI addon is in Terraform)
 #   metrics-server         resource metrics for HPA and `kubectl top`
+#   keda                   event-driven autoscaling (dispatch on queue depth)
+#   karpenter              node autoscaling, plus its NodePools
 #   external-secrets       Secrets Manager -> Kubernetes Secrets, via IRSA
 #   cert-manager           Let's Encrypt certificates via DNS-01 (issuers only with a domain)
 #   external-dns           Route 53 record for the domain -> the current NLB (only with a domain)
@@ -28,6 +30,8 @@ METRICS_SERVER_VERSION="3.14.0"
 NGINX_INGRESS_VERSION="2.9.2"     # F5 NGINX Ingress Controller 5.8.2
 ARGO_CD_VERSION="10.20.12"        # Argo CD v3.6.6
 EXTERNAL_DNS_VERSION="1.24.0"     # ExternalDNS v0.24.0
+KEDA_VERSION="2.21.1"
+KARPENTER_VERSION="1.15.4"        # supports Kubernetes 1.36
 
 # What Argo CD deploys from. Public repository: no credentials needed.
 GIT_REPO_URL="${GIT_REPO_URL:-https://github.com/tayyabshahjahan/robot-shop-devops.git}"
@@ -55,6 +59,8 @@ DNS_ZONE_NAME="$(tf_out dns_zone_name 2>/dev/null || true)"
 DNS_ZONE_ID="$(terraform -chdir="$tf_dir" output -raw dns_zone_id 2>/dev/null | grep -v null || true)"
 CERT_MANAGER_ROLE_ARN="$(role_arn cert-manager)"
 EXTERNAL_DNS_ROLE_ARN="$(role_arn external-dns)"
+KARPENTER_NODE_ROLE="$(tf_out karpenter_node_role_name)"
+KARPENTER_QUEUE="$(tf_out karpenter_interruption_queue)"
 export AWS_REGION
 echo "cluster=$CLUSTER region=$AWS_REGION"
 
@@ -74,6 +80,7 @@ helm repo add external-secrets https://charts.external-secrets.io --force-update
 helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server --force-update >/dev/null
 helm repo add argo https://argoproj.github.io/argo-helm --force-update >/dev/null
 helm repo add external-dns https://kubernetes-sigs.github.io/external-dns/ --force-update >/dev/null
+helm repo add kedacore https://kedacore.github.io/charts --force-update >/dev/null
 helm repo update >/dev/null
 
 log "StorageClass gp3 (default)"
@@ -87,6 +94,25 @@ log "metrics-server $METRICS_SERVER_VERSION"
 helm upgrade --install metrics-server metrics-server/metrics-server \
   --version "$METRICS_SERVER_VERSION" -n kube-system \
   -f "$here/values/metrics-server.yaml" --wait
+
+log "keda $KEDA_VERSION"
+helm upgrade --install keda kedacore/keda \
+  --version "$KEDA_VERSION" -n keda --create-namespace \
+  -f "$here/values/keda.yaml" --wait
+
+log "karpenter $KARPENTER_VERSION"
+# CRDs from their own chart: Helm never upgrades a chart's bundled CRDs, so
+# installing them separately is what lets a version bump update them too.
+helm upgrade --install karpenter-crd oci://public.ecr.aws/karpenter/karpenter-crd \
+  --version "$KARPENTER_VERSION" -n kube-system --wait
+helm upgrade --install karpenter oci://public.ecr.aws/karpenter/karpenter \
+  --version "$KARPENTER_VERSION" -n kube-system --skip-crds \
+  -f "$here/values/karpenter.yaml" \
+  --set "settings.clusterName=$CLUSTER" \
+  --set "settings.interruptionQueue=$KARPENTER_QUEUE" \
+  --wait
+export CLUSTER KARPENTER_NODE_ROLE
+envsubst '${CLUSTER} ${KARPENTER_NODE_ROLE}' < "$here/manifests/karpenter-nodepools.yaml" | kubectl apply -f -
 
 log "external-secrets $EXTERNAL_SECRETS_VERSION"
 helm upgrade --install external-secrets external-secrets/external-secrets \
@@ -160,6 +186,7 @@ envsubst '${GIT_REPO_URL} ${GIT_BRANCH}' < "$here/manifests/argocd-robot-shop.ya
 log "platform ready"
 kubectl get storageclass
 kubectl get clustersecretstore
+kubectl get nodepools
 kubectl -n argocd get applications
 echo
 echo "Argo CD UI:  kubectl -n argocd port-forward svc/argocd-server 8443:443  ->  https://localhost:8443"

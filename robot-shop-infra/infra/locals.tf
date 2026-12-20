@@ -69,6 +69,8 @@ locals {
 
   private_subnet_tags = merge(local.cluster_shared_tag, {
     "kubernetes.io/role/internal-elb" = "1"
+    # Karpenter launches nodes into subnets carrying this tag (karpenter.tf).
+    "karpenter.sh/discovery" = var.cluster_name
   })
 
   ###########################################################################

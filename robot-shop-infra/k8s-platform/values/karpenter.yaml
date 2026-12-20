@@ -1,0 +1,19 @@
+# Karpenter controller. settings.clusterName and settings.interruptionQueue
+# come from Terraform (install.sh --set). Its AWS credentials come from EKS Pod
+# Identity (infra/karpenter.tf), so the ServiceAccount needs no annotation.
+#
+# It must never run on a node it manages (it could consolidate itself away):
+# the chart's default affinity already excludes Karpenter nodes, and this pins
+# it to the On-Demand critical pool on top of that.
+nodeSelector:
+  workload-tier: critical
+tolerations:
+  - { key: dedicated, operator: Equal, value: critical, effect: NoSchedule }
+  - { key: CriticalAddonsOnly, operator: Exists }
+
+replicas: 2
+
+controller:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
