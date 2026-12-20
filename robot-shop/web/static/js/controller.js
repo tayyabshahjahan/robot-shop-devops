@@ -91,6 +91,27 @@
             }
         };
 
+        // Home page product grid: every product, filtered client-side by category.
+        $scope.data.allProducts = [];
+        $scope.data.activeCategory = '';
+        $scope.setCategory = function(category) {
+            $scope.data.activeCategory = category;
+        };
+        $scope.inCategory = function(product) {
+            return !$scope.data.activeCategory ||
+                (product.categories || []).indexOf($scope.data.activeCategory) !== -1;
+        };
+        function getAllProducts() {
+            $http({
+                url: '/api/catalogue/products',
+                method: 'GET'
+            }).then((res) => {
+                $scope.data.allProducts = res.data;
+            }).catch((e) => {
+                console.log('ERROR', e);
+            });
+        }
+
         $scope.search = function() {
             if($scope.data.searchText) {
                 $location.url('/search/' + $scope.data.searchText);
@@ -128,6 +149,7 @@
         // init
         console.log('shopform starting...');
         getCategories();
+        getAllProducts();
         if(!currentUser.uniqueid) {
             console.log('generating uniqueid');
             getUniqueid().then((id) => {

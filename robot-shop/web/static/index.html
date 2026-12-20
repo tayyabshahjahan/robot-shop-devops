@@ -15,50 +15,34 @@
 <body ng-app="robotshop">
 <div ng-controller="shopform" class="app">
     <header class="topbar">
-        <a class="brand" href="/">
-            <img src="/media/stan.png" alt=""/>
-            <span>Stan's Robot Shop</span>
-        </a>
-        <form class="search" role="search">
-            <input type="search" placeholder="Search robots" aria-label="Search" ng-model="data.searchText"/>
-            <button class="btn" ng-click="search();">Search</button>
-        </form>
-        <nav class="actions">
-            <a href="login">Account</a>
-            <a href="cart" class="cartlink">
-                Cart
-                <span class="badge" ng-if="data.cart.total != 0">&euro;{{ data.cart.total.toFixed(2) }}</span>
+        <div class="topbar-inner">
+            <a class="brand" href="/">
+                <img src="/media/stan.png" alt=""/>
+                <span>Robot Shop</span>
             </a>
-        </nav>
+            <form class="search" role="search" ng-submit="search();">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input type="search" placeholder="Search robots&hellip;" aria-label="Search" ng-model="data.searchText"/>
+            </form>
+            <nav class="actions">
+                <a href="/" class="navlink">Shop</a>
+                <a href="login" class="navlink">Account</a>
+                <a href="cart" class="cartbtn">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h15l-1.5 9h-12z"/><path d="M6 6 5 3H2"/><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/></svg>
+                    <span ng-if="data.cart.total == 0">Cart</span>
+                    <span ng-if="data.cart.total != 0">&euro;{{ data.cart.total.toFixed(2) }}</span>
+                </a>
+            </nav>
+        </div>
     </header>
 
-    <div class="layout">
-        <aside class="nav card">
-            <h3>Categories</h3>
-            <ul class="products">
-                <li ng-repeat="cat in data.categories">
-                    <span ng-click="getProducts(cat);" class="category">{{ cat }}</span>
-                    <ul ng-if="data.products[cat]">
-                        <li ng-repeat="prod in data.products[cat]">
-                            <a class="product" href="product/{{ prod.sku }}">{{ prod.name }}</a>
-                        </li>
-                    </ul>
-                </li>
-            </ul>
-            <div class="carttotal">
-                <span>Cart</span>
-                <strong ng-if="data.cart.total == 0">Empty</strong>
-                <strong ng-if="data.cart.total != 0">&euro;{{ data.cart.total.toFixed(2) }}</strong>
-            </div>
-        </aside>
-
-        <main class="main card">
-            <div ng-view></div>
-        </main>
-    </div>
+    <main class="page">
+        <div ng-view></div>
+    </main>
 
     <footer class="footer">
-        Session {{ data.uniqueid }}
+        <span>Robot Shop &middot; microservices demo on Amazon EKS</span>
+        <span class="session">Session {{ data.uniqueid }}</span>
     </footer>
 </div>
 

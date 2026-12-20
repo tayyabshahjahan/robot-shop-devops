@@ -1,43 +1,20 @@
-<!-- payment template -->
-<div>
-    <h3>Review your order</h3>
-    <div ng-if="data.cart.total != 0">
-        <table>
-            <tr>
-                <th>QTY</th>
-                <th>Name</th>
-                <th>Sub Total</th>
-            </tr>
-            <tr ng-repeat="item in data.cart.items">
-                <td>{{ item.qty }}</td>
-                <td>{{ item.name }}</td>
-                <td class="currency">&euro;{{ item.subtotal.toFixed(2) }}</td>
-            </tr>
-            <tr>
-                <td colspan="3">&nbsp;</td>
-            </tr>
-            <tr>
-                <td>&nbsp;</td>
-                <td>Inc Tax</td>
-                <td class="currency">&euro;{{ data.cart.tax.toFixed(2) }}</td>
-            </tr>
-            <tr>
-                <td>&nbsp;</td>
-                <td>Total</td>
-                <td class="currency">&euro;{{ data.cart.total.toFixed(2) }}</td>
-            </tr>
-            <tr>
-                <td colspan="3">
-                    <button ng-disabled="data.buttonDisabled" ng-click="pay();">Pay Now</button>
-                </td>
-            </tr>
-        </table>
+<!-- payment -->
+<section class="section narrow">
+    <div class="steps"><span class="done">Cart</span><span class="done">Shipping</span><span class="current">Payment</span></div>
+    <div class="panel" ng-if="data.cart.total != 0">
+        <h2>Review your order</h2>
+        <div class="row" ng-repeat="item in data.cart.items">
+            <span>{{ item.qty }} &times; {{ item.name }}</span>
+            <span>&euro;{{ item.subtotal.toFixed(2) }}</span>
+        </div>
+        <div class="row muted"><span>Tax included</span><span>&euro;{{ data.cart.tax.toFixed(2) }}</span></div>
+        <div class="row total"><span>Total</span><span>&euro;{{ data.cart.total.toFixed(2) }}</span></div>
+        <button class="btn btn-lg btn-block" ng-disabled="data.buttonDisabled" ng-click="pay();">Pay now</button>
     </div>
-    <div class="message">
-        {{ data.message }}
+    <div class="notice" ng-if="data.message && data.message.trim()">{{ data.message }}</div>
+    <div class="panel success" ng-if="data.cont">
+        <h2>Thank you for your order</h2>
+        <p class="muted">It's on its way to dispatch.</p>
+        <a class="btn" href="/">Continue shopping</a>
     </div>
-    <div ng-if="data.cont">
-        Thank you for your order
-        <a class="cont" href="/">Continue shopping</a>
-    </div>
-</div>
+</section>

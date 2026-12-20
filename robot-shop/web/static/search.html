@@ -1,16 +1,20 @@
-<!-- search template -->
-<div>
-    <div ng-if="data.searchResults.length == 0">
-        Sorry nothing matches your search
+<!-- search results -->
+<section class="section">
+    <div class="section-head">
+        <h2>Search results</h2>
     </div>
-    <div ng-if="data.searchResults.length != 0">
-        <h3>These ecellent candidates match your search</h3>
-        <table>
-            <tr ng-repeat="item in data.searchResults">
-                <td><a class="product" href="/product/{{ item.sku }}">{{ item.name }}</a></td>
-                <td>{{ item.description }}</td>
-                <td>&euro;{{ item.price }}</td>
-            </tr>
-        </table>
+    <div class="empty" ng-if="data.searchResults.length == 0">
+        <h3>Nothing matches your search</h3>
+        <p>Try another name, or <a href="/">browse all products</a>.</p>
     </div>
-</div>
+    <div class="grid" ng-if="data.searchResults.length != 0">
+        <a class="pcard" ng-repeat="item in data.searchResults" href="/product/{{ item.sku }}">
+            <div class="pcard-img"><img ng-src="/images/{{ item.sku }}.png" alt="{{ item.name }}"/></div>
+            <div class="pcard-body">
+                <h3>{{ item.name }}</h3>
+                <p>{{ item.description }}</p>
+                <div class="pcard-foot"><strong>&euro;{{ item.price.toFixed(2) }}</strong></div>
+            </div>
+        </a>
+    </div>
+</section>

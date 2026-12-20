@@ -1,39 +1,39 @@
 <!-- product details -->
-<div>
-    <div class="message">
-        {{ data.message }}
+<a class="back" href="/">&larr; Back to shop</a>
+<section class="product">
+    <div class="product-media">
+        <img ng-src="/images/{{ data.product.sku }}.png" alt="{{ data.product.name }}"/>
     </div>
+    <div class="product-info">
+        <span class="tag" ng-repeat="c in data.product.categories">{{ c }}</span>
+        <h1>{{ data.product.name }}</h1>
 
-    <h3>{{ data.product.name }}</h3>
-    <div class="productimage">
-        <img src="/images/{{ data.product.sku }}.png"/>
-    </div>
-    <div class="rating">
-        Rating
-        <span ng-if="data.rating.avg_rating != 0">
-            {{ data.rating.avg_rating.toFixed(1) }} from {{ data.rating.rating_count }} votes
-        </span>
-        <span ng-if="data.rating.avg_rating == 0">
-            No votes yet. Vote now.
-        </span>
-        <div>
-            <span ng-repeat="vote in [ 1, 2, 3, 4, 5 ]">
-                <img id="vote-{{ vote }}" class="vote-star" alt="{{ vote }}" ng-mouseover="glowstan(vote, 1.0);" ng-mouseleave="glowstan(vote, 0.5); "src="/media/instana_icon_square.png" ng-click="rateProduct(vote);"/>
+        <div class="rating">
+            <span class="stars">
+                <span ng-repeat="vote in [ 1, 2, 3, 4, 5 ]" id="vote-{{ vote }}" class="vote-star" title="Rate {{ vote }}"
+                      ng-mouseover="glowstan(vote, 1.0);" ng-mouseleave="glowstan(vote, 0.35);" ng-click="rateProduct(vote);">&#9733;</span>
             </span>
+            <span class="muted" ng-if="data.rating.avg_rating != 0">
+                {{ data.rating.avg_rating.toFixed(1) }} &middot; {{ data.rating.rating_count }} votes
+            </span>
+            <span class="muted" ng-if="data.rating.avg_rating == 0">No votes yet</span>
+        </div>
+
+        <p class="lead">{{ data.product.description }}</p>
+
+        <div class="price">&euro;{{ data.product.price.toFixed(2) }}</div>
+
+        <div class="buybox" ng-if="data.product.instock != 0">
+            <label class="qty">
+                <span>Qty</span>
+                <input type="number" min="1" max="10" ng-model="data.quantity"/>
+            </label>
+            <button class="btn btn-lg" ng-click="addToCart();">Add to cart</button>
+        </div>
+        <div class="soldout" ng-if="data.product.instock == 0">Currently sold out</div>
+
+        <div class="notice" ng-if="data.message && data.message.trim()">
+            {{ data.message }} &middot; <a href="cart">View cart</a>
         </div>
     </div>
-    <div class="description">
-        {{ data.product.description }}
-    </div>
-    <div class="productcart">
-        Price &euro;{{ data.product.price.toFixed(2) }}
-        <span ng-if="data.product.instock == 0">
-            Out of stock
-        </span>
-        <span ng-if="data.product.instock != 0">
-            Quantity <input type="number" size="2" min="1" max="10" ng-model="data.quantity"/>
-            <button ng-click="addToCart();">Add to cart</button>
-        </span>
-    </div>
-</div>
-
+</section>

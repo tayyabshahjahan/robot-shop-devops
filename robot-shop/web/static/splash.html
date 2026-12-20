@@ -1,22 +1,38 @@
-<!-- splash page -->
+<!-- home -->
 <section class="hero">
-    <p class="eyebrow">Microservices demo store</p>
-    <h2>Find your next robot</h2>
-    <p class="lead">
-        Pick a category on the left to browse Stan's friends, or search for one by name.
-    </p>
+    <div class="hero-text">
+        <span class="pill">Microservices demo store</span>
+        <h1>Robots and AI,<br/>delivered.</h1>
+        <p>Browse Stan's friends: assistants, androids and the smartest AIs on the planet.</p>
+        <button type="button" class="btn btn-lg" onclick="document.getElementById('products').scrollIntoView({behavior: 'smooth'})">Browse the shop</button>
+    </div>
+    <div class="hero-art">
+        <img src="/media/stan.png" alt=""/>
+    </div>
 </section>
 
-<section class="stack">
-    <h3>Under the hood</h3>
-    <p>
-        Eight services in five languages, running on Amazon EKS and deployed from Git by Argo CD.
-    </p>
-    <ul class="chips">
-        <li>AngularJS</li><li>Nginx</li><li>Node.js</li><li>Java</li><li>Python</li>
-        <li>Go</li><li>PHP</li><li>MongoDB</li><li>Redis</li><li>MySQL</li><li>RabbitMQ</li>
-    </ul>
-    <p class="muted">
-        Based on <a class="cont" href="https://github.com/instana/robot-shop" target="_blank" rel="noopener">Instana's Robot Shop</a>.
-    </p>
+<section id="products" class="section">
+    <div class="section-head">
+        <h2>All products</h2>
+        <div class="tabs" role="tablist">
+            <button type="button" class="tab" ng-class="{active: !data.activeCategory}" ng-click="setCategory('')">All</button>
+            <button type="button" class="tab" ng-repeat="cat in data.categories" ng-class="{active: data.activeCategory == cat}" ng-click="setCategory(cat)">{{ cat }}</button>
+        </div>
+    </div>
+
+    <div class="grid">
+        <a class="pcard" ng-repeat="prod in data.allProducts | filter:inCategory" href="product/{{ prod.sku }}">
+            <div class="pcard-img"><img ng-src="/images/{{ prod.sku }}.png" alt="{{ prod.name }}"/></div>
+            <div class="pcard-body">
+                <span class="tag" ng-repeat="c in prod.categories">{{ c }}</span>
+                <h3>{{ prod.name }}</h3>
+                <p>{{ prod.description }}</p>
+                <div class="pcard-foot">
+                    <strong>&euro;{{ prod.price.toFixed(2) }}</strong>
+                    <span class="stock out" ng-if="prod.instock == 0">Sold out</span>
+                    <span class="stock" ng-if="prod.instock != 0">In stock</span>
+                </div>
+            </div>
+        </a>
+    </div>
 </section>
