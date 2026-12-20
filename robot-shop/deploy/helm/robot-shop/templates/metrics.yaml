@@ -1,0 +1,46 @@
+{{- /*
+Prometheus scraping of the services that expose /metrics (values: metrics).
+The ServiceMonitors are picked up by the Prometheus Operator (k8s-platform,
+kube-prometheus-stack); the NetworkPolicy is the one hole in default-deny that
+this needs: Prometheus pods in the monitoring namespace -> port 8080 of the
+listed services, nothing else.
+*/}}
+{{- if .Values.metrics.enabled }}
+{{- range $name := .Values.metrics.services }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "robot-shop.labels" (dict "name" $name "root" $) | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "robot-shop.selectorLabels" (dict "name" $name "root" $) | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ $.Values.metrics.interval }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prometheus-scrape
+  labels:
+    {{- include "robot-shop.labels" (dict "name" "network-policy" "root" $) | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: {{ toJson .Values.metrics.services }} }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ .Values.metrics.namespace }} }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: prometheus }
+      ports:
+        - { protocol: TCP, port: 8080 }
+{{- end }}

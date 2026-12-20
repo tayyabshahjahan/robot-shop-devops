@@ -17,3 +17,7 @@ controller:
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
+
+# Controller metrics (nodes launched, pods pending, interruptions) for Prometheus.
+serviceMonitor:
+  enabled: true

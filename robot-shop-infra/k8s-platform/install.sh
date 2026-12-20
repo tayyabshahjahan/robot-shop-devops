@@ -3,6 +3,7 @@
 #
 #   gp3 StorageClass       default storage for PVCs (EBS CSI addon is in Terraform)
 #   metrics-server         resource metrics for HPA and `kubectl top`
+#   kube-prometheus-stack  Prometheus + Grafana (private: kubectl port-forward)
 #   keda                   event-driven autoscaling (dispatch on queue depth)
 #   karpenter              node autoscaling, plus its NodePools
 #   external-secrets       Secrets Manager -> Kubernetes Secrets, via IRSA
@@ -30,6 +31,7 @@ METRICS_SERVER_VERSION="3.14.0"
 NGINX_INGRESS_VERSION="2.9.2"     # F5 NGINX Ingress Controller 5.8.2
 ARGO_CD_VERSION="10.20.12"        # Argo CD v3.6.6
 EXTERNAL_DNS_VERSION="1.24.0"     # ExternalDNS v0.24.0
+KUBE_PROMETHEUS_STACK_VERSION="94.5.0"   # Prometheus Operator v0.95
 KEDA_VERSION="2.21.1"
 KARPENTER_VERSION="1.15.4"        # supports Kubernetes 1.36
 
@@ -81,6 +83,7 @@ helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server --
 helm repo add argo https://argoproj.github.io/argo-helm --force-update >/dev/null
 helm repo add external-dns https://kubernetes-sigs.github.io/external-dns/ --force-update >/dev/null
 helm repo add kedacore https://kedacore.github.io/charts --force-update >/dev/null
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update >/dev/null
 helm repo update >/dev/null
 
 log "StorageClass gp3 (default)"
@@ -94,6 +97,29 @@ log "metrics-server $METRICS_SERVER_VERSION"
 helm upgrade --install metrics-server metrics-server/metrics-server \
   --version "$METRICS_SERVER_VERSION" -n kube-system \
   -f "$here/values/metrics-server.yaml" --wait
+
+log "kube-prometheus-stack $KUBE_PROMETHEUS_STACK_VERSION"
+# Before KEDA, Karpenter and nginx-ingress: their ServiceMonitors need the
+# Prometheus Operator's CRDs.
+kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+# Grafana admin password: generated once, never in Git or in the chart's
+# well-known default. Read it with the command printed at the end.
+if ! kubectl -n monitoring get secret grafana-admin >/dev/null 2>&1; then
+  "$PY" -c 'import secrets; print(secrets.token_urlsafe(24), end="")' > "$here/.grafana-pass"
+  kubectl -n monitoring create secret generic grafana-admin \
+    --from-literal=admin-user=admin --from-file=admin-password="$here/.grafana-pass"
+  rm -f "$here/.grafana-pass"
+fi
+helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+  --version "$KUBE_PROMETHEUS_STACK_VERSION" -n monitoring \
+  -f "$here/values/kube-prometheus-stack.yaml" --wait --timeout 10m
+# Dashboards from Git: Grafana's sidecar loads ConfigMaps with this label.
+for d in "$here"/dashboards/*.json; do
+  kubectl -n monitoring create configmap "grafana-dashboard-$(basename "$d" .json)" \
+    --from-file="$d" --dry-run=client -o yaml \
+    | kubectl label --local -f - grafana_dashboard=1 -o yaml \
+    | kubectl apply -f -
+done
 
 log "keda $KEDA_VERSION"
 helm upgrade --install keda kedacore/keda \
@@ -189,5 +215,7 @@ kubectl get clustersecretstore
 kubectl get nodepools
 kubectl -n argocd get applications
 echo
+echo "Grafana:     kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80  ->  http://localhost:3000 (user admin)"
+echo "password:    kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d"
 echo "Argo CD UI:  kubectl -n argocd port-forward svc/argocd-server 8443:443  ->  https://localhost:8443"
 echo "admin password:  kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"

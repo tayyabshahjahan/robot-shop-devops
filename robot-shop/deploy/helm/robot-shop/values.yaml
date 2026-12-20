@@ -95,6 +95,16 @@ keda:
   enabled: true
   pollingIntervalSeconds: 15
 
+# Prometheus scraping (kube-prometheus-stack, installed by k8s-platform).
+# One ServiceMonitor per listed service, plus a NetworkPolicy that lets only
+# the Prometheus pods in `namespace` reach their port - default-deny stays.
+metrics:
+  enabled: true
+  namespace: monitoring
+  # Services with a Prometheus /metrics endpoint in their code.
+  services: [cart, payment]
+  interval: 15s
+
 # Per-service settings. `env` values go through `tpl`, so they may reference
 # other values ({{ .Values.aws.region }}). `secretEnv` maps an env var to a
 # key of a Kubernetes Secret created by the ExternalSecrets in this chart.

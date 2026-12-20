@@ -75,3 +75,12 @@ controller:
       # kubernetes.io/role/elb=1 by the Terraform VPC module.
       service.beta.kubernetes.io/aws-load-balancer-type: nlb
       service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+
+# Request and connection metrics (the controller's built-in exporter on 9113)
+# for Prometheus, via a Service + ServiceMonitor (kube-prometheus-stack).
+prometheus:
+  create: true
+  service:
+    create: true
+  serviceMonitor:
+    create: true

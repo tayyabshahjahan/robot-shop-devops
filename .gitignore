@@ -33,3 +33,6 @@ node_modules/
 __pycache__/
 *.pyc
 target/
+
+# Transient file install.sh writes and removes
+robot-shop-infra/k8s-platform/.grafana-pass

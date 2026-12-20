@@ -33,6 +33,7 @@ spec:
     - { group: generators.external-secrets.io, kind: Password }
     - { group: keda.sh, kind: ScaledObject }
     - { group: keda.sh, kind: TriggerAuthentication }
+    - { group: monitoring.coreos.com, kind: ServiceMonitor }
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
