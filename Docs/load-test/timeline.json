@@ -1,0 +1,20 @@
+{
+  "flash_sale": {
+    "start": 1797779298,
+    "spike": 1797779358,
+    "cooldown": 1797779658,
+    "dispatch_paused": 1797779741,
+    "dispatch_released": 1797779881,
+    "stop": 1797779898
+  },
+  "keda_backlog": {
+    "injected": 1797780432,
+    "drained": 1797780502,
+    "back_to_min": 1797780855
+  },
+  "karpenter": {
+    "pods_created": 1797780950,
+    "pods_deleted": 1797781063,
+    "nodes_removed": 1797781313
+  }
+}

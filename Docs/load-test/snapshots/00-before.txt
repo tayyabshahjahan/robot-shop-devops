@@ -1,0 +1,61 @@
+### 00-before - 2026-12-20T15:07:51Z
+
+## HPAs
+E1220 20:08:21.636295   21732 memcache.go:265] "Unhandled Error" err="couldn't get current server API group list: Get \"https://29E9B9723B8B44DA9900FBF78384A85C.gr7.us-east-1.eks.amazonaws.com/api?timeout=30s\": net/http: request canceled while waiting for connection (Client.Timeout exceeded while awaiting headers)"
+NAME                REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+cart                Deployment/cart        cpu: 2%/70%   2         10        2          89m
+catalogue           Deployment/catalogue   cpu: 4%/70%   2         10        2          89m
+keda-hpa-dispatch   Deployment/dispatch    0/20 (avg)    2         10        2          89m
+payment             Deployment/payment     cpu: 2%/70%   2         6         2          89m
+ratings             Deployment/ratings     cpu: 3%/70%   2         4         2          89m
+shipping            Deployment/shipping    cpu: 0%/70%   2         4         2          89m
+user                Deployment/user        cpu: 4%/70%   2         6         2          89m
+web                 Deployment/web         cpu: 2%/70%   2         10        2          89m
+
+## KEDA
+NAME       SCALETARGETKIND      SCALETARGETNAME   MIN   MAX   READY   ACTIVE   FALLBACK   PAUSED   TRIGGERS   AUTHENTICATIONS       AGE
+dispatch   apps/v1.Deployment   dispatch          2     10    True    False    False      False    rabbitmq   rabbitmq-monitoring   90m
+
+## Nodes
+NAME                          STATUS   ROLES    AGE   VERSION               WORKLOAD-TIER   NODEPOOL   CAPACITY-TYPE   INSTANCE-TYPE    ZONE
+ip-10-0-12-245.ec2.internal   Ready    <none>   31s   v1.36.7-eks-609cc31   loadgen         loadgen    spot            c7i-flex.large   us-east-1a
+ip-10-0-2-85.ec2.internal     Ready    <none>   25h   v1.36.7-eks-609cc31   general                                    c7i-flex.large   us-east-1a
+ip-10-0-28-178.ec2.internal   Ready    <none>   25h   v1.36.7-eks-609cc31   critical                                   c7i-flex.large   us-east-1b
+ip-10-0-30-234.ec2.internal   Ready    <none>   14h   v1.36.7-eks-609cc31   general                                    c7i-flex.large   us-east-1b
+ip-10-0-4-114.ec2.internal    Ready    <none>   25h   v1.36.7-eks-609cc31   critical                                   c7i-flex.large   us-east-1a
+
+## Pods per service (Running / total)
+cart       2 / 2
+catalogue  2 / 2
+dispatch   2 / 2
+payment    2 / 2
+ratings    2 / 2
+redis      3 / 3
+shipping   2 / 2
+smoke      0 / 1
+user       2 / 2
+web        2 / 2
+
+## Pending pods (all namespaces)
+
+## CPU / memory
+NAME                         CPU(cores)   MEMORY(bytes)   
+cart-7f986c949f-79d2q        6m           61Mi            
+cart-7f986c949f-qbz4s        8m           105Mi           
+catalogue-64bcd4d66d-pd557   7m           68Mi            
+catalogue-64bcd4d66d-q956l   6m           69Mi            
+dispatch-5658747b4b-f97f4    2m           9Mi             
+dispatch-5658747b4b-h2kg9    2m           10Mi            
+payment-6cbdc67b77-54q48     2m           56Mi            
+payment-6cbdc67b77-ztp8k     1m           56Mi            
+ratings-5d94bd4548-89j9k     9m           79Mi            
+ratings-5d94bd4548-dqfwk     6m           76Mi            
+redis-0                      18m          18Mi            
+redis-1                      17m          19Mi            
+redis-2                      16m          19Mi            
+shipping-777f456b99-d4s7x    3m           318Mi           
+shipping-777f456b99-txspl    2m           320Mi           
+user-7b4d5c5cf7-78z8t        2m           72Mi            
+user-7b4d5c5cf7-zphqf        3m           72Mi            
+web-5f598b6478-dmpm2         4m           4Mi             
+web-5f598b6478-kjmsc         4m           3Mi             
